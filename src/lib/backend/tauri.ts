@@ -1,0 +1,177 @@
+/**
+ * Talking to the Rust side. Every call to the analysis engine goes through
+ * this file, so the screens never deal with Tauri directly.
+ *
+ * When the interface runs in a plain browser (`pnpm dev`), there is no Rust
+ * side: `inApp` is false and screens show their demo data instead.
+ */
+import { invoke } from '@tauri-apps/api/core';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+
+export const inApp: boolean =
+  typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+
+export interface RuntimeInfo {
+  found: boolean;
+  prefix?: string;
+  message?: string;
+}
+
+/** A progress event from a job (see bridge/protocol.R for the full list). */
+export type JobEvent = { type: string; [field: string]: unknown };
+
+export interface JobSpec {
+  job:
+    | 'inspect' | 'detect' | 'process' | 'process_results'
+    | 'validation_state' | 'validation_draw' | 'validation_metrics'
+    | 'occupancy_build' | 'occupancy_results' | 'model_input'
+    | 'soundscape' | 'soundscape_results' | 'soundscape_vis'
+    | 'report_preview' | 'report' | 'config_save'
+    | 'scan' | 'scan_results' | 'check_deployments' | 'filter_info' | 'filter'
+    | 'std_state' | 'std_plan' | 'standardize'
+    | 'project_create' | 'config_save_as' | 'model_info' | 'model_download'
+    | 'diagnostics' | 'example_project';
+  project: string;
+  birdnet?: Record<string, unknown>;
+  sample_n?: number | null;
+  strategy?: 'stratified' | 'random' | 'rare';
+  n?: number;
+  species?: string[];
+  with_pool?: boolean;
+  response?: 'detection' | 'counts';
+  standardize?: boolean;
+  formats?: string[];
+  changes?: { section: string; key: string; value: unknown }[];
+  filter?: Record<string, unknown>;
+  std?: Record<string, unknown>;
+  /** The settings file in use, wherever it is (added to every job automatically). */
+  config?: string;
+  /** project_create / config_save_as: the settings file to write. */
+  target?: string;
+  force?: boolean;
+  /** check_deployments: also write a corrected copy of the sheet. */
+  fix?: boolean;
+}
+
+export function runtimeInfo(): Promise<RuntimeInfo> {
+  return invoke<RuntimeInfo>('runtime_info');
+}
+
+/**
+ * The settings file the open project uses. Every job carries it, so a
+ * settings file kept anywhere (not only <project>/config/config.yml) works.
+ * Set by the project store.
+ */
+export const jobContext = { config: '' };
+
+export function startJob(spec: JobSpec): Promise<string> {
+  const withConfig = spec.config === undefined && jobContext.config ? { ...spec, config: jobContext.config } : spec;
+  return invoke<string>('start_job', { spec: withConfig });
+}
+
+export function stopJob(id: string): Promise<void> {
+  return invoke('stop_job', { id });
+}
+
+/** Receive every job's events; call the returned function to stop listening. */
+export function onJobEvent(handler: (id: string, event: JobEvent) => void): Promise<UnlistenFn> {
+  return listen<{ id: string; event: JobEvent }>('job-event', (msg) =>
+    handler(msg.payload.id, msg.payload.event)
+  );
+}
+
+/** Ask the user for a folder. Returns null if they cancel. */
+export async function pickFolder(title: string): Promise<string | null> {
+  const { open } = await import('@tauri-apps/plugin-dialog');
+  const picked = await open({ directory: true, multiple: false, title });
+  return typeof picked === 'string' ? picked : null;
+}
+
+/** Ask the user for a file. `extensions` like ['csv', 'xlsx']. Returns null if they cancel. */
+export async function pickFile(title: string, name: string, extensions: string[]): Promise<string | null> {
+  const { open } = await import('@tauri-apps/plugin-dialog');
+  const picked = await open({ directory: false, multiple: false, title, filters: [{ name, extensions }] });
+  return typeof picked === 'string' ? picked : null;
+}
+
+/** Ask where to save a file. `extensions` like ['yml']. Returns null if they cancel. */
+export async function pickSavePath(title: string, defaultPath: string, name: string, extensions: string[]): Promise<string | null> {
+  const { save } = await import('@tauri-apps/plugin-dialog');
+  const picked = await save({ title, defaultPath, filters: [{ name, extensions }] });
+  return typeof picked === 'string' ? picked : null;
+}
+
+/** Free space (GB) on the drive holding `path` (or its nearest existing parent); null if unknown. */
+export function freeSpace(path: string): Promise<number | null> {
+  return invoke<number | null>('free_space_gb', { path });
+}
+
+/** Show a folder in Explorer / Finder. */
+export async function showFolder(path: string): Promise<void> {
+  const { revealItemInDir } = await import('@tauri-apps/plugin-opener');
+  await revealItemInDir(path);
+}
+
+/** Open a report file (HTML, Excel, PDF) with the computer's default program. */
+export async function openFile(path: string): Promise<void> {
+  const { openPath } = await import('@tauri-apps/plugin-opener');
+  await openPath(path);
+}
+
+/**
+ * Why a job failed, for the screen. Uses the bridge's own message when there
+ * is one; when R stopped before it could say anything (it did not start, or
+ * crashed), the last lines R printed and the exit code are shown instead.
+ */
+export function failureMessage(events: JobEvent[], fallback: string): string {
+  const finished = events.find((e) => e.type === 'finished');
+  if (finished?.message) return String(finished.message);
+  const printed = events
+    .filter((e) => e.type === 'text' || (e.type === 'log' && e.level === 'ERROR'))
+    .map((e) => String(e.text ?? ''))
+    .filter((l) => l.trim())
+    .slice(-12);
+  const exit = events.find((e) => e.type === 'exit');
+  const code = exit && exit.code !== null && exit.code !== undefined ? ` (exit code ${exit.code})` : '';
+  return printed.length ? `${fallback}${code}\n${printed.join('\n')}` : `${fallback}${code}`;
+}
+
+/**
+ * Run a job and collect its events until it ends. `onEvent` (optional)
+ * sees each event as it arrives, e.g. to show which stage is running.
+ */
+export async function runJob(
+  spec: JobSpec,
+  onEvent?: (event: JobEvent) => void,
+  onStart?: (id: string) => void
+): Promise<JobEvent[]> {
+  const events: JobEvent[] = [];
+  let jobId: string | null = null;
+  const early: { id: string; event: JobEvent }[] = [];
+  return new Promise((resolve, reject) => {
+    let unlisten: UnlistenFn | undefined;
+    const take = (id: string, event: JobEvent) => {
+      if (id !== jobId) return;
+      events.push(event);
+      onEvent?.(event);
+      if (event.type === 'exit') {
+        unlisten?.();
+        resolve(events);
+      }
+    };
+    onJobEvent((id, event) => (jobId === null ? early.push({ id, event }) : take(id, event)))
+      .then((u) => {
+        unlisten = u;
+        return startJob(spec);
+      })
+      .then((id) => {
+        jobId = id;
+        onStart?.(id);
+        early.splice(0).forEach((e) => take(e.id, e.event));
+      })
+      .catch((e) => {
+        unlisten?.();
+        reject(e);
+      });
+  });
+}

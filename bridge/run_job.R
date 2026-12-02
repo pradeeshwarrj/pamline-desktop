@@ -1,0 +1,1293 @@
+# ---------------------------------------------------------------------
+# pamline Desktop — R bridge: run one job
+#
+#   Rscript run_job.R <job.json>
+#
+# job.json (written by the app):
+#   {
+#     "job": "inspect" | "project_create" | "config_save" | "config_save_as" | "model_info" | "model_download" | "diagnostics" | "example_project" | "std_state" | "std_plan" | "standardize" | "scan" | "scan_results" | "check_deployments" | "filter_info" | "filter" |
+#            "detect" | "process" | "process_results" |
+#            "validation_state" | "validation_draw" | "validation_metrics" |
+#            "occupancy_build" | "occupancy_results" | "model_input" |
+#            "soundscape" | "soundscape_results" | "soundscape_vis" |
+#            "report_preview" | "report",
+#     "project": "<project folder or config.yml>",
+#     "config": "<settings file anywhere; wins over the folder's own>",   (optional)
+#     "target": "<new settings file>",     (project_create, config_save_as; project_create defaults to <project>/config/config.yml)
+#     "runtime": "<bundled runtime folder>",
+#     "models_dir": "<folder for downloaded models>",   (set by the app)
+#     "documents_dir": "<the user's Documents folder>", "app_version": "0.1.0",   (set by the app)
+#     "birdnet": { "workers": 4, "min_confidence": 0.3 },   (optional overrides)
+#     "filter": { "workers": 4 },                            (optional overrides)
+#     "std": { "target_format": "flac" },                     (Stage 00 overrides, optional)
+#     "force": true                                           (scan: re-read every header)
+#     "fix": true                                             (check_deployments: also write <sheet>_fixed.csv)
+#     "sample_n": null,                                       (detect: test on N files)
+#     "strategy": "stratified" | "random" | "rare",           (validation_draw)
+#     "n": 100, "species": ["..."],                           (validation_draw, optional)
+#     "with_pool": true,                                      (validation_state: also count events)
+#     "response": "detection" | "counts", "standardize": false (model_input)
+#     "formats": ["html", "excel"]                            (report)
+#     "changes": [{"section": "birdnet", "key": "workers", "value": 8}]  (config_save)
+#   }
+#
+# Progress goes to stdout as "@@PAM {json}" lines (see protocol.R).
+# pamline is used exactly as installed; the app only changes settings
+# for this run (never the user's config.yml on disk).
+# Exit status: 0 = job finished, 1 = job failed, 2 = bad job file.
+# ---------------------------------------------------------------------
+
+bridge_dir <- local({
+  arg <- grep("^--file=", commandArgs(FALSE), value = TRUE)
+  normalizePath(dirname(sub("^--file=", "", arg[1])), winslash = "/")
+})
+source(file.path(bridge_dir, "protocol.R"))
+source(file.path(bridge_dir, "config_edit.R"))
+source(file.path(bridge_dir, "standardize.R"))
+`%||%` <- function(a, b) if (is.null(a)) b else a
+# no animated progress bars: the app shows progress from the events
+options(cli.progress_show_after = Inf, cli.dynamic = FALSE, cli.num_colors = 1)
+
+args <- commandArgs(trailingOnly = TRUE)
+if (length(args) != 1 || !file.exists(args[1])) {
+  pd_emit("finished", status = "failed", message = "usage: Rscript run_job.R <job.json>")
+  quit(status = 2L)
+}
+job <- jsonlite::fromJSON(args[1], simplifyVector = TRUE)
+# settings to save keep their own types (numbers, true/false, lists)
+job$changes <- jsonlite::fromJSON(args[1], simplifyVector = FALSE)$changes
+
+fail <- function(message, code = 1L) {
+  pd_emit("finished", status = "failed", message = message)
+  quit(status = code)
+}
+
+# ---- load pamline and the app's adjustments ----------------------------
+suppressPackageStartupMessages(library(pamline))
+patches <- file.path(bridge_dir, "pamline_patches.R")
+if (file.exists(patches)) {
+  source(patches)
+  pam_desktop_apply_patches()
+}
+
+# ---- diagnostics: one readable text file to attach to a bug report ----------
+# Versions, system, the settings file and the tail of pamline's logs. It works
+# without an open project. Paths (and so a user name) can appear in it; the
+# app tells the user to look it over before sending.
+pd_diagnostics <- function(job, found) {
+  target <- if (length(job$target) == 1 && nzchar(job$target)) pd_norm(job$target) else ""
+  if (!nzchar(target)) return(list(error = "No file was chosen."))
+  say <- function(...) paste0(...)
+  section <- function(x) c("", paste0("== ", x, " =="))
+  runtime <- if (length(job$runtime) == 1) job$runtime else ""
+  python <- if (.Platform$OS.type == "windows") file.path(runtime, "python.exe") else file.path(runtime, "bin", "python")
+  py_versions <- tryCatch({
+    code <- tempfile(fileext = ".py")
+    writeLines(c("from importlib import metadata as m",
+                 "import sys",
+                 "print('python', sys.version.split()[0])",
+                 "for p in ('birdnet', 'tensorflow', 'ai-edge-litert', 'numpy'):",
+                 "    try: print(p, m.version(p))",
+                 "    except Exception: print(p, 'not installed')"), code)
+    suppressWarnings(system2(python, c("-I", shQuote(code)), stdout = TRUE, stderr = TRUE))
+  }, error = function(e) paste("could not run Python:", conditionMessage(e)))
+  ffmpeg <- tryCatch(suppressWarnings(system2(Sys.which("ffmpeg"), "-version", stdout = TRUE, stderr = TRUE))[1],
+                     error = function(e) "ffmpeg not found")
+  ram <- tryCatch(round(pamline:::pam_system_ram_gb(), 1), error = function(e) NA)
+  out <- c("pamline Desktop diagnostics",
+           say("made ", format(Sys.time(), "%Y-%m-%d %H:%M:%S %Z")),
+           "Look through this file before sending it: it can contain folder paths (and so your user name).",
+           section("Versions"),
+           say("app: ", job$app_version %||% "unknown"),
+           say("pamline: ", as.character(utils::packageVersion("pamline"))),
+           say("R: ", R.version.string),
+           say("platform: ", R.version$platform),
+           py_versions,
+           say("ffmpeg: ", ffmpeg),
+           section("Computer"),
+           say("system: ", paste(Sys.info()[c("sysname", "release", "machine")], collapse = " ")),
+           say("cores: ", parallel::detectCores(logical = FALSE), " physical, ", parallel::detectCores(logical = TRUE), " logical"),
+           say("memory: ", if (is.na(ram)) "unknown" else paste(ram, "GB")),
+           say("time zone: ", Sys.timezone()),
+           section("Analysis engine"),
+           say("runtime: ", runtime),
+           say("downloaded models: ", job$models_dir %||% "unknown"))
+  if (is.null(found)) {
+    out <- c(out, section("Project"), "No project is open (or no settings file was found).")
+  } else {
+    old <- setwd(found$root); on.exit(setwd(old), add = TRUE)
+    cfg <- tryCatch(pam_config_read(found$config), error = function(e) e)
+    out <- c(out, section("Project"), say("settings file: ", found$config), say("project folder: ", found$root))
+    if (inherits(cfg, "error")) {
+      out <- c(out, say("pamline could not read the settings file: ", conditionMessage(cfg)))
+    } else {
+      p <- unlist(cfg$paths[setdiff(names(cfg$paths), "project_root")])
+      out <- c(out, section("Folders in the settings (exists?)"),
+               sprintf("%-20s %s  %s", names(p), ifelse(file.exists(p), "yes", "NO "), p))
+    }
+    out <- c(out, section("Settings file"), readLines(found$config, warn = FALSE, encoding = "UTF-8"))
+    logs <- if (!inherits(cfg, "error") && dir.exists(cfg$paths$logs)) list.files(cfg$paths$logs, pattern = "\\.log$", full.names = TRUE) else character()
+    if (length(logs)) {
+      logs <- utils::head(logs[order(file.mtime(logs), decreasing = TRUE)], 12)
+      for (lg in logs) {
+        txt <- tryCatch(readLines(lg, warn = FALSE, encoding = "UTF-8"), error = function(e) character())
+        out <- c(out, section(sprintf("Log %s (last %d of %d lines, changed %s)", basename(lg),
+                                      min(150, length(txt)), length(txt), format(file.mtime(lg), "%Y-%m-%d %H:%M"))),
+                 utils::tail(txt, 150))
+      }
+    } else out <- c(out, section("Logs"), "No log files yet.")
+  }
+  dir.create(dirname(target), recursive = TRUE, showWarnings = FALSE)
+  con <- file(target, open = "w", encoding = "UTF-8")
+  writeLines(enc2utf8(out), con)
+  close(con)                      # before reading the size: it is only complete once closed
+  list(path = target, bytes = file.size(target))
+}
+
+if (identical(job$job, "diagnostics")) {
+  made <- tryCatch(pd_diagnostics(job, pd_find_config(job$project, job$config)),
+                   error = function(e) list(error = conditionMessage(e)))
+  if (!is.null(made$error)) fail(made$error)
+  pd_emit("diagnostics_saved", path = made$path, bytes = made$bytes)
+  pd_emit("finished", status = "ok")
+  quit(status = 0L)
+}
+
+# ---- an example project: pamline's own, in the user's Documents folder ------
+if (identical(job$job, "example_project")) {
+  base <- if (length(job$documents_dir) == 1 && nzchar(job$documents_dir)) job$documents_dir else path.expand("~")
+  dir <- file.path(base, "pamline example")
+  n <- 1
+  while (dir.exists(dir) && length(list.files(dir, all.files = TRUE, no.. = TRUE))) {
+    n <- n + 1
+    dir <- file.path(base, paste("pamline example", n))
+  }
+  ex <- tryCatch(pamline::pam_example_project(dir), error = function(e) e)
+  if (inherits(ex, "error")) fail(paste("Could not make the example project:", conditionMessage(ex)))
+  tryCatch(pd_localize_example(ex$deployments, ex$detections), error = function(e) NULL)  # cosmetic: never fail the job
+  pd_emit("example_created", root = ex$root, config = ex$config)
+  job$project <- ex$config
+  job$config <- NULL
+  job$job <- "inspect"
+}
+
+# ---- a new project: write the default settings file first -----------------
+# project_create makes <folder>/config/config.yml (or the chosen file) from
+# pamline's own default settings, then carries on as "inspect" on it.
+pd_create_project <- function(job) {
+  folder <- if (length(job$project) == 1 && nzchar(job$project)) pd_norm(job$project) else ""
+  if (!nzchar(folder)) return(list(error = "No project folder was given."))
+  if (!dir.exists(folder) && !dir.create(folder, recursive = TRUE, showWarnings = FALSE)) {
+    return(list(error = sprintf("Could not create the folder %s.", folder)))
+  }
+  target <- if (length(job$target) == 1 && nzchar(job$target)) pd_norm(job$target) else file.path(folder, "config", "config.yml")
+  if (!grepl("\\.ya?ml$", target, ignore.case = TRUE)) target <- paste0(target, ".yml")
+  if (file.exists(target)) return(list(error = sprintf("A settings file already exists there: %s", target)))
+  template <- system.file("extdata", "config_template.yml", package = "pamline")
+  if (!nzchar(template)) return(list(error = "pamline's default settings file was not found in the analysis engine."))
+  lines <- pd_new_config_lines(readLines(template, warn = FALSE, encoding = "UTF-8"), folder, target,
+                                             version = as.character(utils::packageVersion("pamline")))
+  if (!dir.exists(dirname(target)) && !dir.create(dirname(target), recursive = TRUE, showWarnings = FALSE)) {
+    return(list(error = sprintf("Could not create the folder %s.", dirname(target))))
+  }
+  pd_write_lines(lines, target)
+  old <- setwd(folder)
+  on.exit(setwd(old), add = TRUE)
+  problem <- tryCatch({ pam_config_read(target); NULL }, error = function(e) conditionMessage(e))
+  if (!is.null(problem)) {
+    unlink(target)
+    return(list(error = paste("pamline would not accept the default settings:", problem)))
+  }
+  list(config = target, root = folder)
+}
+
+if (identical(job$job, "project_create")) {
+  made <- pd_create_project(job)
+  if (!is.null(made$error)) fail(made$error)
+  pd_emit("project_created", config = made$config, root = made$root)
+  job$project <- made$config
+  job$config <- NULL
+  job$job <- "inspect"        # then report the new project like any other
+}
+
+# ---- find the project and read its config -------------------------------
+found <- pd_find_config(job$project, job$config)
+if (is.null(found)) {
+  if (identical(job$job, "inspect")) {
+    folder <- if (length(job$project) == 1) pd_norm(job$project) else ""
+    pd_emit("no_config", folder = folder, exists = dir.exists(folder),
+            missing_file = if (length(job$config) == 1 && nzchar(job$config)) pd_norm(job$config) else NULL,
+            suggested = file.path(folder, "config", "config.yml"))
+  }
+  fail(sprintf("No pamline settings file found in %s (looked for config/config.yml and config.yml).",
+               job$project))
+}
+setwd(found$root)          # pamline resolves relative paths from the project folder
+cfg <- tryCatch(pam_config_read(found$config), error = function(e) fail(conditionMessage(e)))
+
+# settings the app changes for this run only
+if (length(job$birdnet)) cfg$birdnet <- utils::modifyList(cfg$birdnet, as.list(job$birdnet))
+if (length(job$filter)) cfg$filter <- utils::modifyList(cfg$filter, as.list(job$filter))
+# the indices listed in the file are the choice (see pd_resolve_indices)
+chosen_indices <- tryCatch(yaml::read_yaml(found$config)$soundscape$acoustic_indices, error = function(e) NULL)
+if (length(chosen_indices)) {
+  template <- system.file("extdata", "config_template.yml", package = "pamline")
+  template_indices <- if (nzchar(template)) yaml::read_yaml(template)$soundscape$acoustic_indices else NULL
+  cfg$soundscape$acoustic_indices <- pd_resolve_indices(chosen_indices, template_indices)
+}
+for (unavailable in PD_UNAVAILABLE_INDICES) cfg$soundscape$acoustic_indices[[unavailable]] <- NULL   # also pamline's own defaults
+if (is.null(cfg$birdnet$python_env) && nzchar(job$runtime %||% "")) {
+  cfg$birdnet$python_env <- job$runtime   # BirdNET runs with the bundled Python
+}
+
+# ---- jobs ----------------------------------------------------------------
+
+# ---- project facts and settings -------------------------------------------
+
+# Settings the Project screen can edit: section, key and kind of value.
+EDITABLE <- list(
+  list("paths", "audio_raw", "folder"),
+  list("paths", "audio_isolated", "folder"),
+  list("standardization", "target_format", "choice"),
+  list("standardization", "target_hz", "number"),
+  list("standardization", "channels", "integer"),
+  list("standardization", "min_duration_s", "number"),
+  list("standardization", "organize_folders", "choice"),
+  list("standardization", "rename_strategy", "choice"),
+  list("standardization", "prefix", "text"),
+  list("standardization", "isolate_non_audio", "boolean"),
+  list("standardization", "isolate_short", "boolean"),
+  list("paths", "audio_standardized", "folder"),
+  list("paths", "deployment_sheet", "file"),
+  list("filenames", "timezone", "text"),
+  list("paths", "filtered", "folder"),
+  list("filter", "enabled", "boolean"),
+  list("filter", "highpass_hz", "number"),
+  list("filter", "order", "integer"),
+  list("filter", "workers", "integer"),
+  list("birdnet", "model_dir", "folder"),
+  list("birdnet", "classifier_name", "text"),
+  list("birdnet", "labels_file", "file"),
+  list("birdnet", "min_confidence", "number"),
+  list("birdnet", "workers", "integer_or_null"),
+  list("birdnet", "overlap_s", "number"),
+  list("birdnet", "input", "choice"),
+  list("birdnet", "run_id", "text"),
+  list("processing", "min_confidence", "number"),
+  list("processing", "drop_outside_deployment", "boolean"),
+  list("processing", "merge_gap_s", "number"),
+  list("occupancy", "occasion_length_days", "integer"),
+  list("occupancy", "min_effort_hours", "number"),
+  list("occupancy", "min_detections", "integer"),
+  list("occupancy", "run_id", "text"),
+  list("soundscape", "enabled", "boolean"),
+  list("soundscape", "window_mins", "integer_or_null"),
+  list("soundscape", "low_stop_hz", "number"),
+  list("soundscape", "workers", "integer_or_null"),
+  list("soundscape", "batch_size", "integer_or_null"),
+  list("soundscape", "day_hours", "list"),   # shown on the Soundscape screen; edited in config.yml
+  list("soundscape", "run_id", "text"),
+  list("soundscape", "acoustic_indices", "indices"),
+  list("validation", "reviewer", "text"),
+  list("validation", "show_confidence", "boolean"),
+  list("report", "title", "text"),
+  list("report", "author", "text"),
+  # ---- the rest of pamline's settings (shown under "More settings") ----
+  list("report", "formats", "list"),
+  list("deployments", "has_header", "boolean"),
+  list("deployments", "grid_prefix", "text"),
+  list("deployments", "date_format", "text"),
+  list("deployments", "time_format", "text"),
+  list("deployments", "default_recovery_time", "text"),
+  list("deployments", "columns", "list"),
+  list("birdnet", "top_k", "integer_or_null"),
+  list("birdnet", "sigmoid_sensitivity", "number"),
+  list("birdnet", "device", "choice"),
+  list("birdnet", "use_bandpass", "boolean"),
+  list("birdnet", "bandpass_fmin", "number"),
+  list("birdnet", "bandpass_fmax", "number"),
+  list("birdnet", "py_batch_size", "integer"),
+  list("birdnet", "n_producers", "integer"),
+  list("processing", "species_thresholds_file", "file"),
+  list("processing", "species_whitelist", "list"),
+  list("processing", "species_blacklist", "list"),
+  list("processing", "date_range", "list"),
+  list("processing", "species_season_file", "file"),
+  list("processing", "max_overrun_s", "number"),
+  list("validation", "bands", "list"),
+  list("validation", "n_per_cell", "integer"),
+  list("validation", "rare_max_events", "integer"),
+  list("validation", "rare_n", "integer"),
+  list("validation", "clip_pad_s", "number"),
+  list("validation", "spec_max_hz", "number"),
+  list("validation", "spec_px", "list"),
+  list("validation", "seed", "integer"),
+  list("recall", "segment_s", "number"),
+  list("recall", "n_segments", "integer"),
+  list("recall", "hours", "list"),
+  list("recall", "audio", "choice"),
+  list("recall", "spec_px", "list"),
+  list("recall", "spec_max_hz", "number"),
+  list("recall", "seed", "integer"),
+  list("recall", "reviewer", "text"))
+
+# Each editable setting: the value in config.yml (or pamline's default) and
+# whether config.yml sets it itself.
+editable_settings <- function(config_path) {
+  raw <- tryCatch(yaml::read_yaml(config_path), error = function(e) list())
+  tpl <- system.file("extdata", "config_template.yml", package = "pamline")
+  defaults <- if (nzchar(tpl)) yaml::read_yaml(tpl) else list()
+  lapply(EDITABLE, function(e) {
+    in_file <- !is.null(raw[[e[[1]]]]) && e[[2]] %in% names(raw[[e[[1]]]])
+    value <- if (in_file) raw[[e[[1]]]][[e[[2]]]] else defaults[[e[[1]]]][[e[[2]]]]
+    if (identical(e[[3]], "indices")) value <- I(setdiff(as.character(names(value)), PD_UNAVAILABLE_INDICES))   # the indices switched on
+    if (identical(e[[3]], "list") && !is.null(value) && !is.list(value)) value <- I(value)   # one item stays a list in JSON
+    list(section = e[[1]], key = e[[2]], kind = e[[3]], value = value, in_file = in_file)
+  })
+}
+
+job_inspect <- function(cfg) {
+  audio_dir <- cfg$paths$audio_standardized
+  files <- if (dir.exists(audio_dir)) pam_list_audio(audio_dir) else character()
+  bc <- cfg$birdnet
+  model_dir <- bc$model_dir
+  if (!is.null(model_dir) && !fs::is_absolute_path(model_dir)) {
+    model_dir <- file.path(cfg$paths$project_root, model_dir)
+  }
+  name <- sub("\\.tflite$", "", bc$classifier_name %||% "", ignore.case = TRUE)
+  model_file <- if (!is.null(model_dir)) file.path(model_dir, paste0(name, ".tflite")) else NA
+  labels_file <- if (!is.null(model_dir)) file.path(model_dir, paste0(name, "_Labels.txt")) else NA
+  if (is.character(bc$labels_file) && length(bc$labels_file) == 1 && nzchar(bc$labels_file)) {
+    labels_file <- if (fs::is_absolute_path(bc$labels_file)) bc$labels_file else file.path(cfg$paths$project_root, bc$labels_file)
+  }
+
+  # Size: from the last scan when there is one (no stat call per recording).
+  master_path <- file.path(cfg$paths$metadata, "audio_master.csv")
+  audio_gb <- NA_real_
+  if (length(files)) {
+    bytes <- if (file.exists(master_path) && "file_size_b" %in% names(data.table::fread(master_path, nrows = 0L))) {
+      sum(data.table::fread(master_path, select = "file_size_b")$file_size_b, na.rm = TRUE)
+    } else sum(file.size(files), na.rm = TRUE)
+    audio_gb <- round(bytes / 1024^3, 2)
+  }
+
+  # How the file name pattern reads a few real files.
+  example <- NULL; n_unreadable_names <- NA_integer_
+  if (length(files)) {
+    sample_files <- utils::head(files, 200)
+    parsed <- tryCatch(pamline:::pam_parse_filenames(sample_files, cfg$filenames$pattern, cfg$filenames$timezone),
+                       error = function(e) NULL)
+    if (!is.null(parsed)) {
+      n_unreadable_names <- sum(!parsed$valid_name)
+      first <- parsed[1]
+      example <- list(file = first$file_name, grid = first$grid,
+                      start = if (isTRUE(first$valid_name)) format(first$start_time, "%Y-%m-%d %H:%M:%S") else NA,
+                      valid = isTRUE(first$valid_name), sample_size = nrow(parsed))
+    }
+  }
+  sheet <- cfg$paths$deployment_sheet %||% ""
+  n_deployments <- if (file.exists(sheet)) {
+    tryCatch(nrow(data.table::fread(sheet, header = isTRUE(cfg$deployments$has_header %||% TRUE),
+                                    fill = TRUE, colClasses = "character")), error = function(e) NA_integer_)
+  } else NA_integer_
+
+  pd_emit("project",
+          config = found$config,
+          root = found$root,
+          audio_folder = audio_dir,
+          audio_folder_found = dir.exists(audio_dir),
+          n_audio = if (dir.exists(audio_dir)) length(files) else NA_integer_,
+          audio_gb = audio_gb,
+          filename_example = example,
+          n_unreadable_names = n_unreadable_names,
+          scanned = file.exists(master_path),
+          deployment_sheet = sheet,
+          deployment_sheet_found = file.exists(sheet),
+          n_deployments = n_deployments,
+          model_file = model_file,
+          model_found = isTRUE(file.exists(model_file)),
+          labels_found = isTRUE(file.exists(labels_file)),
+          n_labels = if (isTRUE(file.exists(labels_file))) length(readLines(labels_file, warn = FALSE)) else NA_integer_,
+          run_id = bc$run_id,
+          min_confidence = bc$min_confidence,
+          workers = bc$workers,
+          cores_physical = parallel::detectCores(logical = FALSE),
+          cores_logical = parallel::detectCores(logical = TRUE),
+          detections_folder = cfg$paths$detections,
+          processing = processing_settings(cfg),
+          settings = editable_settings(found$config))
+  list(status = "ok")
+}
+
+# Save edited settings into config.yml, keeping its comments and layout.
+# The new file is checked with pamline's own config reader before it
+# replaces the old one, and the old one is kept as a dated backup.
+# Check a new version of a settings file with pamline, back up the old one, write.
+#   path       the settings file to write
+#   new_lines  its new content
+#   changes    the settings that changed (to read back and compare)
+#   crlf       keep Windows line endings
+# Returns list(ok = TRUE, backup = path-or-"") or list(ok = FALSE, message = why).
+commit_config <- function(path, new_lines, changes, crlf) {
+  check <- file.path(dirname(path), paste0(".", basename(path), ".app-check.yml"))
+  pd_write_lines(new_lines, check, crlf)
+  on.exit(unlink(check), add = TRUE)
+  problem <- tryCatch({ pam_config_read(check); NULL }, error = function(e) conditionMessage(e))
+  if (!is.null(problem)) {
+    return(list(ok = FALSE, message = paste("Not saved: pamline would not accept these settings.", problem)))
+  }
+  saved <- yaml::read_yaml(check)
+  for (ch in changes) {
+    got <- saved[[ch$section]][[ch$key]]
+    want <- ch$value
+    if (identical(ch$key, "acoustic_indices")) { got <- sort(names(got)); want <- sort(unlist(want)) }
+    if (is.list(want)) want <- unlist(want)
+    if (!identical(unlist(got) %||% NULL, want %||% NULL) && !isTRUE(all.equal(unlist(got), want))) {
+      return(list(ok = FALSE, message = sprintf("Not saved: %s: %s would not be read back correctly.", ch$section, ch$key)))
+    }
+  }
+  backup <- ""
+  if (file.exists(path)) {
+    backup_dir <- file.path(dirname(path), "backups")
+    dir.create(backup_dir, showWarnings = FALSE)
+    backup <- file.path(backup_dir, sprintf("%s.%s.bak", basename(path), format(Sys.time(), "%Y%m%d-%H%M%S")))
+    if (!file.copy(path, backup)) return(list(ok = FALSE, message = "Not saved: could not make a backup copy."))
+  }
+  pd_write_lines(new_lines, path, crlf)
+  list(ok = TRUE, backup = backup)
+}
+
+# Are all these changes to settings the app may edit?
+check_allowed_changes <- function(changes) {
+  allowed <- vapply(EDITABLE, function(e) paste(e[[1]], e[[2]], sep = "."), "")
+  for (ch in changes) {
+    if (!paste(ch$section, ch$key, sep = ".") %in% c(allowed, "paths.project_root")) {
+      return(paste("This setting cannot be changed here:", ch$section, ch$key))
+    }
+  }
+  NULL
+}
+
+# Content of the current settings file, with its line ending style.
+read_config_lines <- function(path) {
+  bytes <- readBin(path, "raw", file.size(path))
+  list(lines = readLines(path, warn = FALSE, encoding = "UTF-8"),
+       crlf = length(bytes) > 1 && any(bytes[-1] == as.raw(10) & bytes[-length(bytes)] == as.raw(13)))
+}
+
+job_config_save <- function(cfg) {
+  changes <- job$changes
+  if (!length(changes)) return(list(status = "ok", message = "Nothing to save."))
+  bad <- check_allowed_changes(changes)
+  if (!is.null(bad)) return(list(status = "failed", message = bad))
+  path <- found$config
+  cur <- read_config_lines(path)
+  done <- commit_config(path, pd_yaml_apply(cur$lines, changes), changes, cur$crlf)
+  if (!done$ok) return(list(status = "failed", message = done$message))
+  pd_emit("config_saved", n = length(changes), backup = done$backup)
+
+  # read the saved file and report the project again
+  cfg <- pam_config_read(path)
+  job_inspect(cfg)
+}
+
+# Save the settings (with any unsaved changes) to a different file, wherever the
+# user wants, and carry on with that file from now on. The folders in the new
+# file keep pointing at the same project: if the file will not sit in the
+# project's config/ folder, project_root is written into it.
+job_config_save_as <- function(cfg) {
+  target <- if (length(job$target) == 1 && nzchar(job$target)) pd_norm(job$target) else ""
+  if (!nzchar(target)) return(list(status = "failed", message = "No file was chosen."))
+  if (!grepl("\\.ya?ml$", target, ignore.case = TRUE)) target <- paste0(target, ".yml")
+  if (identical(tolower(target), tolower(pd_norm(found$config)))) return(job_config_save(cfg))
+  changes <- job$changes
+  bad <- check_allowed_changes(changes)
+  if (!is.null(bad)) return(list(status = "failed", message = bad))
+  if (!dir.exists(dirname(target)) && !dir.create(dirname(target), recursive = TRUE, showWarnings = FALSE)) {
+    return(list(status = "failed", message = sprintf("Could not create the folder %s.", dirname(target))))
+  }
+  cur <- read_config_lines(found$config)
+  new_lines <- pd_yaml_apply(cur$lines, changes)
+  if (!identical(tolower(pd_derive_root(target)), tolower(pd_norm(found$root)))) {
+    new_lines <- pd_yaml_set(new_lines, "paths", "project_root", pd_norm(found$root))
+  }
+  done <- commit_config(target, new_lines, changes, cur$crlf)
+  if (!done$ok) return(list(status = "failed", message = done$message))
+  found <<- list(config = target, root = pd_config_root(target))
+  pd_emit("config_saved", n = length(changes), backup = done$backup, config = target)
+  job_inspect(pam_config_read(target))
+}
+
+# ---- BirdNET's own (global) model --------------------------------------------
+# Downloaded once into the app's models folder (shared by all projects) by
+# download_model.py, which runs in the bundled Python. pamline then loads it
+# like a custom classifier: model_dir / classifier_name / labels_file in the
+# project's settings point at it.
+BIRDNET_MODEL_NAME <- "audio-model"
+
+global_model_dir <- function() {
+  base <- if (length(job$models_dir) == 1 && nzchar(job$models_dir)) job$models_dir
+          else file.path(tools::R_user_dir("pamline", which = "data"), "models")
+  pd_norm(file.path(base, "birdnet-v2.4"))
+}
+
+job_model_info <- function(cfg) {
+  dir <- global_model_dir()
+  meta_file <- file.path(dir, "model.json")
+  model_file <- file.path(dir, paste0(BIRDNET_MODEL_NAME, ".tflite"))
+  meta <- if (file.exists(meta_file) && file.exists(model_file)) {
+    tryCatch(jsonlite::fromJSON(meta_file), error = function(e) NULL)
+  } else NULL
+  languages <- if (!is.null(meta) && dir.exists(file.path(dir, "labels"))) {
+    sort(sub("\\.txt$", "", list.files(file.path(dir, "labels"), pattern = "\\.txt$")))
+  } else character()
+  pd_emit("model_info",
+          dir = dir, downloaded = !is.null(meta) && length(languages) > 0,
+          name = BIRDNET_MODEL_NAME, model_file = model_file,
+          labels_dir = file.path(dir, "labels"), languages = I(languages),
+          n_species = meta$n_species %||% NA_integer_, version = meta$version %||% "2.4",
+          size_mb = if (file.exists(model_file)) round(file.size(model_file) / 1024^2, 1) else NA_real_,
+          license = meta$license %||% "CC BY-NC-SA 4.0 (non-commercial use; research and education count)")
+  list(status = "ok")
+}
+
+job_model_download <- function(cfg) {
+  dir <- global_model_dir()
+  runtime <- if (length(job$runtime) == 1 && nzchar(job$runtime)) job$runtime else Sys.getenv("CONDA_PREFIX")
+  python <- if (.Platform$OS.type == "windows") file.path(runtime, "python.exe") else file.path(runtime, "bin", "python")
+  if (!file.exists(python)) return(list(status = "failed", message = paste("The bundled Python was not found:", python)))
+  problem <- NULL
+  relay <- function(line, proc) {
+    cat(line, "\n", sep = "")                      # progress lines already use the app's protocol
+    flush(stdout())
+    if (grepl('"type": "download_failed"', line, fixed = TRUE)) {
+      problem <<- tryCatch(jsonlite::fromJSON(sub("^@@PAM ", "", line))$message, error = function(e) line)
+    }
+  }
+  args <- c("-u", file.path(bridge_dir, "download_model.py"), "--dest", dir)
+  res <- tryCatch(
+    processx::run(python, args, error_on_status = FALSE, stderr_to_stdout = TRUE,
+                  stdout_line_callback = relay, echo_cmd = FALSE),
+    error = function(e) list(status = 1L, error = conditionMessage(e)))
+  if (!identical(res$status, 0L)) {
+    return(list(status = "failed", message = problem %||% res$error %||% "The model could not be downloaded."))
+  }
+  job_model_info(cfg)
+}
+
+# The cleaning rules from config.yml, for display.
+processing_settings <- function(cfg) {
+  pc <- cfg$processing
+  list(min_confidence = pc$min_confidence,
+       drop_outside_deployment = isTRUE(pc$drop_outside_deployment %||% TRUE),
+       merge_gap_s = pc$merge_gap_s %||% 0,
+       max_overrun_s = pc$max_overrun_s %||% 3,
+       thresholds_file = pc$species_thresholds_file,
+       season_file = pc$species_season_file,
+       n_whitelist = length(unlist(pc$species_whitelist)),
+       n_blacklist = length(unlist(pc$species_blacklist)),
+       date_range = unlist(pc$date_range))
+}
+
+processed_dir <- function(cfg) file.path(cfg$paths$detections, cfg$birdnet$run_id, "processed")
+
+# Read the files pamline's Stage 4 wrote and send a summary to the app.
+emit_processed <- function(cfg) {
+  out_dir <- processed_dir(cfg)
+  steps_path <- file.path(out_dir, "processing_steps.csv")
+  clean_path <- file.path(out_dir, "detections_clean.csv")
+  if (!file.exists(steps_path) || !file.exists(clean_path)) {
+    pd_emit("processed", available = FALSE, out_dir = out_dir)
+    return(invisible(FALSE))
+  }
+  steps <- data.table::fread(steps_path)
+  clean <- data.table::fread(clean_path)
+  cols <- intersect(c("scientific_name", "common_name", "confidence", "grid"), names(clean))
+  clean <- clean[, ..cols]
+  species <- if (nrow(clean)) {
+    clean[, .(events = .N, max_confidence = round(max(confidence), 3)),
+          by = .(scientific_name, common_name)][order(-events)]
+  } else data.table::data.table()
+  merge_step <- grepl("^merged", steps$rule)
+  pd_emit("processed",
+          available = TRUE,
+          out_dir = out_dir,
+          updated = format(file.mtime(clean_path), "%Y-%m-%d %H:%M"),
+          raw = if (nrow(steps)) steps$n_before[1] else 0L,
+          removed = sum(steps$n_removed[!merge_step]),
+          events = nrow(clean),
+          n_species = nrow(species),
+          n_grids = if ("grid" %in% names(clean)) data.table::uniqueN(clean$grid) else NA_integer_,
+          steps = steps,
+          species = utils::head(species, 15))
+  invisible(TRUE)
+}
+
+job_process <- function(cfg) {
+  pd_emit("stage", stage = "process", label = "Cleaning detections")
+  res <- with_log_events(pam_run_stage("04_process", pam_process_detections, cfg))
+  if (res$status != "ok") {
+    return(list(status = "failed", message = "Cleaning the detections failed; see the log."))
+  }
+  emit_processed(cfg)
+  list(status = "ok", minutes = round(as.numeric(res$duration), 2), warnings = res$warnings)
+}
+
+job_process_results <- function(cfg) {
+  emit_processed(cfg)
+  list(status = "ok")
+}
+
+# ---- occupancy (pamline Stages 6 and 7) -------------------------------------
+# pamline's occupancy step reads the run named in occupancy$run_id. The app
+# uses that run when it has cleaned detections, otherwise the run that was
+# detected and cleaned in the app (birdnet$run_id). The screen shows which.
+
+occupancy_run_id <- function(cfg) {
+  clean_exists <- function(run) {
+    !is.null(run) && file.exists(file.path(cfg$paths$detections, run, "processed", "detections_clean.csv"))
+  }
+  occ <- cfg$occupancy$run_id
+  if (clean_exists(occ)) occ else cfg$birdnet$run_id
+}
+
+occupancy_dir <- function(cfg) file.path(cfg$paths$occupancy, occupancy_run_id(cfg))
+
+occupancy_settings <- function(cfg) {
+  oc <- cfg$occupancy
+  list(run_id = occupancy_run_id(cfg), config_run_id = oc$run_id,
+       occasion_length_days = oc$occasion_length_days %||% 1,
+       min_effort_hours = oc$min_effort_hours %||% 2,
+       min_detections = oc$min_detections %||% 10,
+       min_confidence = cfg$processing$min_confidence %||% 0.5,
+       thresholds_file = cfg$processing$species_thresholds_file)
+}
+
+# Send the detection histories and summary pamline wrote.
+emit_occupancy <- function(cfg) {
+  dir <- occupancy_dir(cfg)
+  summary_path <- file.path(dir, "occupancy_summary.csv")
+  base <- list(dir = dir, settings = occupancy_settings(cfg))
+  if (!file.exists(summary_path)) {
+    do.call(pd_emit, c(list("occupancy", available = FALSE), base))
+    return(invisible(FALSE))
+  }
+  summary <- data.table::fread(summary_path)
+  histories <- lapply(summary$species, function(sp) {
+    path <- file.path(dir, paste0("detection_history_", gsub(" ", "_", sp), ".csv"))
+    if (!file.exists(path)) return(NULL)
+    h <- data.table::fread(path, header = TRUE, colClasses = list(character = "site_id"))
+    occ_cols <- setdiff(names(h), "site_id")
+    list(species = sp, sites = h$site_id, occasions = occ_cols,
+         # one string per site: "1", "0" or "." (not surveyed) for each occasion
+         rows = vapply(seq_len(nrow(h)), function(i) {
+           v <- unlist(h[i, ..occ_cols], use.names = FALSE)
+           paste(ifelse(is.na(v), ".", ifelse(v > 0, "1", "0")), collapse = "")
+         }, character(1)))
+  })
+  histories <- Filter(Negate(is.null), histories)
+  site_cov <- file.path(dir, "site_covariates.csv")
+  do.call(pd_emit, c(list("occupancy", available = TRUE,
+                          updated = format(file.mtime(summary_path), "%Y-%m-%d %H:%M"),
+                          summary = summary, histories = histories,
+                          site_covariates = if (file.exists(site_cov)) names(data.table::fread(site_cov, header = TRUE, nrows = 1)) else list()),
+                     base))
+  invisible(TRUE)
+}
+
+job_occupancy_build <- function(cfg) {
+  run <- occupancy_run_id(cfg)
+  pd_emit("stage", stage = "occupancy", label = "Building detection histories", run_id = run)
+  res <- with_log_events(pam_run_stage("06_occupancy", pam_build_occupancy, cfg, run_id = run, force = TRUE))
+  if (res$status != "ok") return(list(status = "failed", message = "Building the histories failed; see the log."))
+  if (is.null(res$result)) {
+    emit_occupancy(cfg)
+    return(list(status = "failed",
+                message = "No species had enough detections. Lower occupancy: min_detections in config.yml, or check the cleaned detections."))
+  }
+  emit_occupancy(cfg)
+  list(status = "ok")
+}
+
+job_occupancy_results <- function(cfg) {
+  emit_occupancy(cfg)
+  list(status = "ok")
+}
+
+# Model input for unmarked / spOccupancy / ubms (pamline prepares, it does not fit).
+job_model_input <- function(cfg) {
+  run <- occupancy_run_id(cfg)
+  binary <- !identical(job$response, "counts")
+  standardize <- isTRUE(job$standardize)
+  out_dir <- file.path(occupancy_dir(cfg), if (binary) "model_input_detection" else "model_input_counts")
+  pd_emit("stage", stage = "model_input", label = "Preparing model input", run_id = run)
+  res <- with_log_events(pam_run_stage("07_model_input", function(cfg) {
+    histories <- pam_count_histories(cfg, run_id = run)
+    x <- pam_model_input(histories, binary = binary, standardize = standardize, dir = out_dir)
+    list(x = x, checks = pam_check_model_input(x, error = FALSE))
+  }, cfg))
+  if (res$status != "ok") return(list(status = "failed", message = "Preparing the model input failed; see the log."))
+  x <- res$result$x
+  d <- dim(x$y)
+  pd_emit("model_input", dir = out_dir, binary = binary, standardize = standardize,
+          dims = d, layout = attr(x, "layout"),
+          n_sites = length(x$site_ids),
+          site_covariates = names(x$siteCovs), obs_covariates = names(x$obsCovs),
+          checks = res$result$checks,
+          files = basename(list.files(out_dir, pattern = "\\.csv$")))
+  list(status = "ok")
+}
+
+# ---- soundscape indices (pamline Stage 2b) -----------------------------------
+# Acoustic indices (ACI, ADI, AEve, Bio, M, NDSI) per window of the
+# standardized audio, summarised by hour, day/night and site. Needs the scan.
+
+soundscape_dir <- function(cfg) pamline:::pam_soundscape_out_dir(cfg)
+
+# Send the diel summary pamline wrote (one row per site and Day/Night).
+emit_soundscape <- function(cfg) {
+  dir <- soundscape_dir(cfg)
+  diel_path <- file.path(dir, "soundscape_diel_summary.csv")
+  run_id <- cfg$run_id %||% cfg$soundscape$run_id %||% "run01"   # pamline writes its report under this name
+  report <- file.path(dir, "reports", paste0("Soundscape_Report_", run_id, ".html"))
+  sc <- cfg$soundscape
+  settings <- list(window_mins = sc$window_mins, low_stop_hz = sc$low_stop_hz,
+                   day_hours = unlist(sc$day_hours), indices = names(sc$acoustic_indices))
+  # a stopped or running run has results so far (raw) but no summaries yet
+  raw_path <- file.path(dir, "soundscape_raw.csv")
+  done_path <- file.path(dir, "done.txt")
+  n_files <- if (file.exists(done_path)) length(readLines(done_path, warn = FALSE)) else 0L
+  has_raw <- file.exists(raw_path) && file.size(raw_path) > 0
+  if (!file.exists(diel_path)) {
+    pd_emit("soundscape", available = FALSE, dir = dir, settings = settings, has_raw = has_raw, n_files = n_files)
+    return(invisible(FALSE))
+  }
+  diel <- data.table::fread(diel_path, colClasses = list(character = "grid"))
+  keep <- c("grid", "diel_phase", grep("_mean$", names(diel), value = TRUE))
+  diel <- diel[, ..keep]
+  num <- setdiff(names(diel), c("grid", "diel_phase"))
+  for (cn in num) diel[[cn]] <- signif(diel[[cn]], 4)
+  pd_emit("soundscape", available = TRUE, dir = dir, settings = settings, has_raw = has_raw, n_files = n_files,
+          updated = format(file.mtime(diel_path), "%Y-%m-%d %H:%M"),
+          n_sites = data.table::uniqueN(diel$grid), diel = diel,
+          plots_dir = if (dir.exists(file.path(dir, "plots"))) file.path(dir, "plots") else NULL,
+          plots = list.files(file.path(dir, "plots"), pattern = "[.]png$"),
+          report = if (file.exists(report)) report else NULL,
+          files = list.files(dir, pattern = "\\.csv$"))
+  invisible(TRUE)
+}
+
+job_soundscape <- function(cfg) {
+  if (!isTRUE(cfg$soundscape$enabled %||% TRUE)) {
+    return(list(status = "failed", message = "Soundscape indices are turned off in config.yml (soundscape: enabled: false)."))
+  }
+  if (!requireNamespace("soundecology", quietly = TRUE)) {
+    return(list(status = "failed", message = "The R package soundecology is missing from the analysis engine, so the indices cannot be computed."))
+  }
+  if (!file.exists(file.path(cfg$paths$metadata, "audio_master.csv"))) {
+    pd_emit("stage", stage = "scan", label = "Scanning recordings")
+    scan <- with_log_events(pam_run_stage("01_scan", pam_scan_audio, cfg))
+    if (scan$status != "ok") return(list(status = "failed", message = "Scanning the recordings failed; see the log."))
+  }
+  # results made with other settings (indices, window, filter) must not be mixed with new ones
+  sc <- cfg$soundscape
+  settings_line <- as.character(jsonlite::toJSON(
+    list(indices = sc$acoustic_indices, window_mins = sc$window_mins, low_stop_hz = sc$low_stop_hz,
+         sub_window_sec = sc$sub_window_sec), auto_unbox = TRUE, null = "null"))
+  indices_on <- names(sc$acoustic_indices) %||% c("ACI", "ADI", "AEve", "Bio", "M", "NDSI")
+  moved <- pd_archive_stale_soundscape(soundscape_dir(cfg), settings_line, indices_on)
+  if (!is.null(moved)) {
+    pd_emit("log", level = "WARN", stage = "app",
+            text = paste("The settings changed since the earlier results, so they were moved to", moved,
+                         "and the indices are computed again."))
+  }
+  # pamline lists the files it finished in done.txt, one batch (50 files) at a time;
+  # counting them gives progress and lets a stopped run continue where it stopped.
+  done_path <- file.path(soundscape_dir(cfg), "done.txt")
+  count_done <- function() if (file.exists(done_path)) length(readLines(done_path, warn = FALSE)) else 0L
+  start_done <- count_done()
+  # progress counts every finished file, also those done in an earlier run (cumulative = TRUE)
+  pd_state$total_offset <- start_done
+  if (!length(sc$acoustic_indices)) {
+    return(list(status = "failed", message = "No index is chosen to compute. Choose at least one on the Project step."))
+  }
+  pd_emit("stage", stage = "soundscape", label = "Computing soundscape indices",
+          run_dir = soundscape_dir(cfg), already_done = start_done, cumulative = TRUE)
+  pd_state$total <- NULL
+  batch_size <- max(1L, as.integer(sc$batch_size %||% 50L))   # the size pamline uses (see pamline_patches.R)
+  listed <- start_done   # lines of done.txt already shown in the activity list
+  on_batch <- function(p) {
+    lines <- if (file.exists(done_path)) readLines(done_path, warn = FALSE) else character()
+    fresh <- if (length(lines) > listed) lines[(listed + 1):length(lines)] else character()
+    listed <<- max(listed, length(lines))
+    rows <- if (length(fresh)) data.frame(rel = fresh, ok = TRUE, stringsAsFactors = FALSE) else NULL
+    done <- max(0L, length(lines) - start_done)
+    attempted <- min(p$batch * batch_size, pd_state$total %||% Inf)
+    # a file that failed is logged by pamline but never written to done.txt
+    pd_emit("files", batch = p$batch, batches = p$batches, done = start_done + done,
+            failed = max(0L, attempted - done), detections = 0L, rows = rows)
+  }
+  res <- with_log_events(pam_run_stage("02b_soundscape", pam_soundscape_run, cfg, test_n = job$sample_n),
+                         on_batch = on_batch)
+  if (res$status != "ok") return(list(status = "failed", message = "Computing the indices failed; see the log."))
+  pd_state$total_offset <- NULL
+  emit_soundscape(cfg)
+  list(status = "ok", minutes = round(as.numeric(res$duration), 2), warnings = res$warnings)
+}
+
+# Stage 2c: diel plots and the HTML report, from the summaries already written.
+job_soundscape_vis <- function(cfg) {
+  dir <- soundscape_dir(cfg)
+  raw_path <- file.path(dir, "soundscape_raw.csv")
+  master_path <- file.path(cfg$paths$metadata, "audio_master.csv")
+  if (!file.exists(raw_path) || file.size(raw_path) == 0) {
+    return(list(status = "failed", message = sprintf(
+      "No indices have been computed for the run \"%s\" yet. Compute them on the Soundscape step first.", basename(dir))))
+  }
+  if (!file.exists(master_path)) {
+    return(list(status = "failed", message = "The recordings have not been scanned yet. Scan them on the Scan step first."))
+  }
+  pd_emit("stage", stage = "soundscape_vis", label = "Making plots and report")
+  # pamline writes its summaries only when a whole run finishes. Making them from the results so far
+  # lets a stopped run be plotted, and picks up changed day hours without re-analysing any audio.
+  made <- tryCatch({
+    raw <- data.table::fread(raw_path, fill = TRUE)
+    sm <- pamline::pam_soundscape_summarise(raw, data.table::fread(master_path, fill = TRUE), cfg)
+    data.table::fwrite(sm$hourly, file.path(dir, "soundscape_hourly.csv"))
+    data.table::fwrite(sm$diel, file.path(dir, "soundscape_diel_summary.csv"))
+    data.table::fwrite(sm$site_covariates, file.path(dir, "soundscape_site_covariates.csv"))
+    c(sm, list(raw = raw))
+  }, error = function(e) e)
+  if (inherits(made, "error")) {
+    return(list(status = "failed", message = paste("Could not summarise the results so far:", conditionMessage(made))))
+  }
+  res <- with_log_events(pam_run_stage("02c_soundscape_vis",
+                                       function(cfg) pam_soundscape_run_vis(cfg, sc_results = made), cfg))
+  if (res$status != "ok") return(list(status = "failed", message = "Making the plots failed; see the log."))
+  emit_soundscape(cfg)
+  list(status = "ok")
+}
+
+job_soundscape_results <- function(cfg) {
+  emit_soundscape(cfg)
+  list(status = "ok")
+}
+
+# ---- report (pamline Stage 8) ------------------------------------------------
+# pamline's report covers the run that was detected, cleaned and validated in
+# the app (birdnet$run_id). Sections without data are left out by pamline.
+
+report_files <- function(cfg, run) {
+  dir <- cfg$paths$reports
+  files <- c(html = paste0("report_", run, ".html"), excel = paste0("report_", run, ".xlsx"))
+  lapply(names(files), function(k) {
+    path <- file.path(dir, files[[k]])
+    list(format = k, path = path, exists = file.exists(path),
+         updated = if (file.exists(path)) format(file.mtime(path), "%Y-%m-%d %H:%M") else NULL,
+         size_kb = if (file.exists(path)) round(file.size(path) / 1024) else NULL)
+  })
+}
+
+# Headline numbers and which report sections have data.
+job_report_preview <- function(cfg) {
+  run <- cfg$birdnet$run_id
+  d <- tryCatch(suppressMessages(pamline:::pam_report_data(cfg, run)), error = function(e) NULL)
+  has <- function(x) !is.null(x) && NROW(x) > 0
+  n <- function(x) if (has(x)) NROW(x) else 0L
+  eff <- d$effort
+  hours <- if (has(eff)) {
+    col <- intersect(c("effort_hours", "hours"), names(eff))
+    if (length(col)) round(sum(eff[[col[1]]], na.rm = TRUE)) else NA
+  } else NA
+  sites <- if (has(eff)) {
+    col <- intersect(c("site_id", "grid"), names(eff))
+    if (length(col)) data.table::uniqueN(eff[[col[1]]]) else NA
+  } else NA
+  pd_emit("report_preview",
+          run_id = run,
+          title = cfg$report$title %||% "PAM Workflow Report",
+          author = cfg$report$author %||% "",
+          formats = unlist(cfg$report$formats),
+          reports_dir = cfg$paths$reports,
+          pandoc = isTRUE(tryCatch(rmarkdown::pandoc_available("2.0"), error = function(e) FALSE)),
+          numbers = list(effort_hours = hours, sites = sites,
+                         events = n(d$detections), species = n(d$species_counts)),
+          sections = list(effort = has(d$effort), detections = has(d$species_counts),
+                          richness = has(d$richness_sites), activity = has(d$activity_hour) || has(d$activity_week),
+                          validation = has(d$precision) || has(d$recall) || has(d$thresholds),
+                          occupancy = has(d$occupancy)),
+          top_species = if (has(d$species_counts)) utils::head(d$species_counts, 10) else list(),
+          files = report_files(cfg, run))
+  list(status = "ok")
+}
+
+job_report <- function(cfg) {
+  run <- cfg$birdnet$run_id
+  # PDF is not offered by the app (pamline's PDF needs LaTeX, which is not bundled)
+  formats <- intersect(unlist(job$formats) %||% c("html", "excel"), c("html", "excel"))
+  if (!length(formats)) return(list(status = "failed", message = "Choose at least one format."))
+  pd_emit("stage", stage = "report", label = "Writing the report", formats = formats)
+  res <- with_log_events(pam_run_stage("08_report", pam_report, cfg, run_id = run,
+                                       formats = formats, force = TRUE))
+  if (res$status != "ok") return(list(status = "failed", message = "Writing the report failed; see the log."))
+  files <- report_files(cfg, run)
+  written <- normalizePath(as.character(unlist(res$result)), winslash = "/", mustWork = FALSE)
+  made <- vapply(files, function(f) f$format %in% formats && isTRUE(f$exists) &&
+                   normalizePath(f$path, winslash = "/", mustWork = FALSE) %in% written, logical(1))
+  pd_emit("report_done", files = files,
+          made = vapply(files[made], `[[`, "", "format"),
+          missing = setdiff(formats, vapply(files[made], `[[`, "", "format")),
+          warnings = res$warnings)
+  list(status = if (any(made)) "ok" else "failed",
+       message = if (any(made)) "" else "No report file was written; see the log.")
+}
+
+# ---- validation (pamline Stage 5) ------------------------------------------
+# Files live in <detections>/<run_id>/validation/, exactly as pamline's own
+# validation app uses them, so the app and RStudio can be used in turn.
+
+validation_dir <- function(cfg) file.path(cfg$paths$detections, cfg$birdnet$run_id, "validation")
+
+# Species BirdNET can name (the model's labels), for the "what is it?" list.
+model_labels <- function(cfg) {
+  tryCatch(readLines(pamline:::pam_detect_settings(cfg)$labels_file, warn = FALSE, encoding = "UTF-8"),
+           error = function(e) character())
+}
+
+# Everything the review screen needs: the samples ready to review, in the
+# same blind (shuffled) order as pamline's Shiny app, plus earlier answers.
+emit_validation_state <- function(cfg, with_pool = FALSE) {
+  vdir <- validation_dir(cfg)
+  samples_path <- file.path(vdir, "validation_samples.csv")
+  results_path <- file.path(vdir, "validation_results.csv")
+  clip_dir <- file.path(vdir, "clips"); spec_dir <- file.path(vdir, "spectrograms")
+
+  pool <- NULL
+  if (with_pool) {
+    pool_dt <- tryCatch(pam_validation_pool(cfg), error = function(e) NULL)
+    if (!is.null(pool_dt) && nrow(pool_dt)) {
+      sp <- pool_dt[, .N, by = .(scientific_name, common_name)][order(-N)]
+      pool <- list(n_events = nrow(pool_dt), species = sp)
+    } else pool <- list(n_events = 0L, species = list())
+  }
+
+  vc <- cfg$validation
+  common <- list(val_dir = vdir, clips_dir = clip_dir, specs_dir = spec_dir,
+                 results_path = results_path,
+                 show_confidence = isTRUE(vc$show_confidence),
+                 reviewer = vc$reviewer %||% "",
+                 bands = unlist(vc$bands), n_per_cell = vc$n_per_cell,
+                 spec_max_hz = vc$spec_max_hz %||% 12000,
+                 rare_max_events = vc$rare_max_events, rare_n = vc$rare_n,
+                 pool = pool)
+
+  if (!file.exists(samples_path)) {
+    do.call(pd_emit, c(list("validation", available = FALSE, n_samples = 0L, n_ready = 0L,
+                            samples = list(), results = list(), labels = model_labels(cfg)), common))
+    return(invisible(NULL))
+  }
+  samples <- data.table::fread(samples_path, colClasses = list(character = c(
+    "recording_date", "detection_datetime", "band", "clip_file", "spec_file")))
+  ready <- file.exists(file.path(clip_dir, samples$clip_file)) &
+    file.exists(file.path(spec_dir, samples$spec_file))
+  shown <- samples[ready]
+  order_ids <- if (nrow(shown)) shown$sample_id[withr::with_seed(1, sample.int(nrow(shown)))] else integer()
+  shown <- shown[match(order_ids, shown$sample_id)]
+  keep <- intersect(c("sample_id", "round", "strategy", "species", "scientific_name", "common_name",
+                      "confidence", "band", "grid", "recorder", "detection_datetime", "filename",
+                      "clip_file", "spec_file", "clip_dur_s", "event_offset_s", "event_end_offset_s"),
+                    names(shown))
+  results <- if (file.exists(results_path)) {
+    r <- data.table::fread(results_path, colClasses = list(
+      character = c("verdict", "true_species", "note", "reviewer", "reviewed_at")))
+    unique(r, by = "sample_id", fromLast = TRUE)
+  } else data.table::data.table()
+
+  do.call(pd_emit, c(list("validation", available = TRUE,
+                          n_samples = nrow(samples), n_ready = nrow(shown),
+                          rounds = if (nrow(samples)) max(samples$round) else 0L,
+                          samples = shown[, ..keep], results = results,
+                          labels = unique(c(model_labels(cfg), samples$species))), common))
+}
+
+job_validation_state <- function(cfg) {
+  emit_validation_state(cfg, with_pool = isTRUE(job$with_pool))
+  list(status = "ok")
+}
+
+# Draw a new round of events, then make their clips and spectrograms.
+job_validation_draw <- function(cfg) {
+  strategy <- job$strategy %||% "stratified"
+  pd_emit("stage", stage = "draw", label = "Choosing events")
+  args <- list(strategy = strategy)
+  if (!is.null(job$n)) args$n <- as.integer(job$n)
+  if (length(job$species)) args$species <- job$species
+  drawn <- with_log_events(pam_run_stage("05_validation", function(cfg) do.call(pam_validation_draw, c(list(cfg), args)), cfg))
+  if (drawn$status != "ok") return(list(status = "failed", message = "Choosing events failed; see the log."))
+  n_new <- if (is.null(drawn$result)) 0L else nrow(drawn$result)
+  pd_emit("drawn", n = n_new)
+
+  pd_emit("stage", stage = "export", label = "Making clips and spectrograms", n = n_new)
+  exported <- with_log_events(pam_run_stage("05_export", pam_validation_export, cfg))
+  if (exported$status != "ok") return(list(status = "failed", message = "Making clips failed; see the log."))
+  emit_validation_state(cfg)
+  list(status = "ok", n_new = n_new, n_failed = exported$result$n_failed %||% 0L)
+}
+
+# Precision by species from the answers so far (pamline's validation report).
+job_validation_metrics <- function(cfg) {
+  res <- with_log_events(pam_run_stage("05_report", pam_validation_report, cfg))
+  if (res$status != "ok") return(list(status = "failed", message = "Could not compute precision; see the log."))
+  m <- res$result
+  cells <- m$cells
+  by_species <- cells[, .(n_pool = sum(n_pool), n_reviewed = sum(n_reviewed), n_correct = sum(n_correct),
+                          n_incorrect = sum(n_incorrect), n_unsure = sum(n_unsure)), by = scientific_name]
+  by_species <- by_species[n_reviewed > 0]
+  ci <- pamline:::pam_wilson_ci(by_species$n_correct, by_species$n_correct + by_species$n_incorrect)
+  by_species[, `:=`(precision = ifelse(n_correct + n_incorrect > 0, n_correct / (n_correct + n_incorrect), NA_real_),
+                    ci_low = ci$low, ci_high = ci$high)]
+  data.table::setorder(by_species, -n_reviewed)
+  pd_emit("metrics", species = by_species, cells = cells,
+          thresholds = m$thresholds[scientific_name == "ALL"],
+          confusion = utils::head(m$confusion, 20), out_dir = validation_dir(cfg))
+  list(status = "ok")
+}
+
+# ---- scan (pamline Stage 1) and filter (Stage 2) ---------------------------
+
+# Summary of the last scan, from the files pamline wrote.
+emit_scan <- function(cfg) {
+  master_path <- file.path(cfg$paths$metadata, "audio_master.csv")
+  if (!file.exists(master_path)) {
+    pd_emit("scan", available = FALSE, audio_folder = cfg$paths$audio_standardized)
+    return(invisible(FALSE))
+  }
+  m <- data.table::fread(master_path)
+  col <- function(name, default = FALSE) if (name %in% names(m)) m[[name]] else rep(default, nrow(m))
+  count <- function(name) sum(col(name) %in% TRUE)
+  per_grid_path <- file.path(cfg$paths$outputs, "audio_summary_per_grid.csv")
+  issues_path <- file.path(cfg$paths$outputs, "deployment_issues.csv")
+  per_grid <- if (file.exists(per_grid_path)) data.table::fread(per_grid_path) else data.table::data.table()
+  if (nrow(per_grid)) {
+    for (cn in intersect(c("hours", "median_file_min"), names(per_grid))) per_grid[[cn]] <- round(per_grid[[cn]], 1)
+  }
+  pd_emit("scan",
+          available = TRUE,
+          updated = format(file.mtime(master_path), "%Y-%m-%d %H:%M"),
+          audio_folder = cfg$paths$audio_standardized,
+          metadata_folder = cfg$paths$metadata,
+          n_files = nrow(m),
+          n_grids = data.table::uniqueN(col("grid", NA)),
+          total_hours = round(sum(pmax(col("duration_s", 0), 0)[col("duration_s", 0) < 1e7], na.rm = TRUE) / 3600, 1),  # a corrupt file can hold a huge negative length
+          n_qc_pass = count("qc_pass"),
+          issues = list(invalid_name = sum(!(col("valid_name", TRUE) %in% TRUE)),
+                        unreadable = sum(!(col("readable", TRUE) %in% TRUE)),
+                        truncated = count("truncated"), short = count("short"),
+                        duplicate = count("duplicate"), gaps = count("gap_before"),
+                        outside_deployment = sum(!(col("in_deployment", TRUE) %in% TRUE))),
+          per_grid = per_grid,
+          deployment_issues = if (file.exists(issues_path)) utils::head(data.table::fread(issues_path), 50) else list())
+  invisible(TRUE)
+}
+
+job_scan <- function(cfg) {
+  pd_emit("stage", stage = "scan", label = "Scanning recordings")
+  res <- with_log_events(pam_run_stage("01_scan", pam_scan_audio, cfg, force = isTRUE(job$force)))
+  if (res$status != "ok") return(list(status = "failed", message = "Scanning the recordings failed; see the log."))
+  emit_scan(cfg)
+  list(status = "ok", minutes = round(as.numeric(res$duration), 2))
+}
+
+job_scan_results <- function(cfg) {
+  emit_scan(cfg)
+  list(status = "ok")
+}
+
+# Deployment-sheet checkpoint (pamline 1.0.0): read-only unless job$fix, which
+# writes <sheet>_fixed.csv and <sheet>_fixed_changes.csv next to the original.
+job_check_deployments <- function(cfg) {
+  pd_emit("stage", stage = "scan", label = "Checking the deployment sheet")
+  rep <- pamline::pam_check_deployment_sheet(cfg, fix = isTRUE(job$fix))
+  iss <- as.data.frame(rep$issues)
+  if (nrow(iss)) {
+    for (cn in names(iss)) {
+      if (is.list(iss[[cn]])) iss[[cn]] <- vapply(iss[[cn]], function(z) paste(z, collapse = ", "), character(1))
+      iss[[cn]] <- as.character(iss[[cn]])
+    }
+  }
+  sev <- if (nrow(iss)) iss$severity else character()
+  pd_emit("deployment_check",
+          ok = isTRUE(rep$ok),
+          n_error = sum(sev == "ERROR"), n_warn = sum(sev == "WARN"), n_info = sum(sev == "INFO"),
+          issues = iss,
+          suggested_pattern = rep$suggested_pattern %||% NULL,
+          suggested_columns = rep$suggested_columns %||% NULL,
+          fixed = if (length(rep$fixed)) Filter(function(z) endsWith(z, ".csv"), as.character(unlist(rep$fixed, use.names = FALSE))) else NULL)
+  list(status = "ok")
+}
+
+filter_settings <- function(cfg) {
+  fc <- cfg$filter
+  master_path <- file.path(cfg$paths$metadata, "audio_master.csv")
+  input_gb <- if (file.exists(master_path)) {
+    m <- data.table::fread(master_path, select = intersect(c("file_size_b", "qc_pass"),
+                                                          names(data.table::fread(master_path, nrows = 0))))
+    if (all(c("file_size_b", "qc_pass") %in% names(m))) round(sum(m[qc_pass %in% TRUE, file_size_b], na.rm = TRUE) / 1024^3, 1) else NA
+  } else NA
+  list(enabled = isTRUE(fc$enabled), highpass_hz = fc$highpass_hz, order = fc$order,
+       workers = fc$workers, chunk_size = fc$chunk_size, output_folder = cfg$paths$filtered,
+       scanned = file.exists(master_path), input_gb = input_gb,
+       already_done = pd_checkpoint_count(file.path(cfg$paths$metadata, "02_filter.done")))
+}
+
+job_filter_info <- function(cfg) {
+  pd_emit("filter_info", settings = filter_settings(cfg))
+  list(status = "ok")
+}
+
+# High-pass filter all QC-passed recordings; progress like Detect.
+job_filter <- function(cfg) {
+  if (!file.exists(file.path(cfg$paths$metadata, "audio_master.csv"))) {
+    pd_emit("stage", stage = "scan", label = "Scanning recordings")
+    scan <- with_log_events(pam_run_stage("01_scan", pam_scan_audio, cfg))
+    if (scan$status != "ok") return(list(status = "failed", message = "Scanning the recordings failed; see the log."))
+  }
+  if (!isTRUE(cfg$filter$enabled)) {
+    return(list(status = "failed", message = "Filtering is turned off in config.yml (filter: enabled: false)."))
+  }
+  results_path <- file.path(cfg$paths$metadata, "02_filter_results.csv")
+  seen <- if (file.exists(results_path)) nrow(utils::read.csv(results_path)) else 0L
+  pd_emit("stage", stage = "filter", label = "Filtering recordings", run_dir = cfg$paths$filtered,
+          already_done = pd_checkpoint_count(file.path(cfg$paths$metadata, "02_filter.done")))
+  totals <- list(done = 0L, failed = 0L)
+  on_batch <- function(p) {
+    new <- pd_new_results(results_path, seen)
+    seen <<- new$seen
+    totals$done <<- totals$done + p$ok
+    totals$failed <<- totals$failed + p$failed
+    rows <- new$rows
+    if (!is.null(rows) && nrow(rows)) {
+      rows$ok <- rows$verified %in% TRUE
+      rows <- rows[, intersect(c("rel", "ok", "message"), names(rows)), drop = FALSE]
+    }
+    pd_emit("files", batch = p$batch, batches = p$batches,
+            done = totals$done, failed = totals$failed, detections = 0L, rows = rows)
+  }
+  res <- with_log_events(pam_run_stage("02_filter", pam_filter_audio, cfg), on_batch = on_batch)
+  out <- res$result
+  list(status = res$status,
+       message = if (res$status != "ok") "Filtering failed; see the log." else "",
+       run_dir = cfg$paths$filtered,
+       n_pending = out$n_pending, n_done = out$n_ok, n_failed = out$n_failed,
+       minutes = round(as.numeric(res$duration), 2))
+}
+
+job_detect <- function(cfg) {
+  # Stage 1 first, if this project has not been scanned yet
+  if (!file.exists(file.path(cfg$paths$metadata, "audio_master.csv"))) {
+    pd_emit("stage", stage = "scan", label = "Scanning recordings")
+    scan <- with_log_events(pam_run_stage("01_scan", pam_scan_audio, cfg))
+    if (scan$status != "ok") return(list(status = "failed", message = "Scanning the recordings failed; see the log."))
+  }
+
+  run_dir <- file.path(cfg$paths$detections, cfg$birdnet$run_id)
+  results_path <- file.path(run_dir, "file_results.csv")
+  seen <- if (file.exists(results_path)) nrow(utils::read.csv(results_path)) else 0L
+  pd_emit("stage", stage = "detect", label = "Detecting calls", run_dir = run_dir,
+          already_done = pd_checkpoint_count(file.path(run_dir, "done.txt")))
+
+  totals <- list(done = 0L, failed = 0L, detections = 0L)
+  on_batch <- function(p) {
+    new <- pd_new_results(results_path, seen)
+    seen <<- new$seen
+    totals$done <<- totals$done + p$ok
+    totals$failed <<- totals$failed + p$failed
+    totals$detections <<- totals$detections + p$detections
+    pd_emit("files", batch = p$batch, batches = p$batches,
+            done = totals$done, failed = totals$failed, detections = totals$detections,
+            rows = new$rows)
+  }
+
+  res <- with_log_events(
+    pam_run_stage("03_detect", pam_detect, cfg, sample_n = job$sample_n),
+    on_batch = on_batch)
+  out <- res$result
+  list(status = res$status,
+       message = if (res$status != "ok") "Detection failed; see the log." else "",
+       run_dir = run_dir,
+       n_pending = out$n_pending, n_done = out$n_done, n_failed = out$n_failed,
+       n_detections = out$n_detections,
+       minutes = round(as.numeric(res$duration), 2),
+       warnings = res$warnings)
+}
+
+# Turn pamline's log messages into events while `expr` runs.
+# Last ERROR line pamline logged, so a failure message can say what went wrong.
+pd_state <- new.env()
+pd_state$last_error <- NULL
+
+with_log_events <- function(expr, on_batch = NULL) {
+  withCallingHandlers(expr, message = function(m) {
+    for (line in strsplit(sub("\n$", "", conditionMessage(m)), "\n", fixed = TRUE)[[1]]) {
+      if (!nzchar(trimws(line))) next
+      parts <- pd_split_log_line(line)
+      pd_emit("log", level = parts$level, stage = parts$stage, text = parts$text)
+      if (identical(parts$level, "ERROR")) {
+        pd_state$last_error <- parts$text
+        tryCatch(std_on_error(parts$text), error = function(e) NULL)
+      }
+      # progress reporting must never be able to stop pamline's own work
+      tryCatch({
+        p <- pd_parse_log(parts$text)
+        if (p$kind == "total") { pd_state$total <- p$n; pd_emit("total", n = p$n + (pd_state$total_offset %||% 0L)) }
+        if (p$kind == "batch" && !is.null(on_batch)) on_batch(p)
+      }, error = function(e) pd_emit("log", level = "WARN", stage = "app",
+                                     text = paste("progress update skipped:", conditionMessage(e))))
+    }
+    invokeRestart("muffleMessage")
+  })
+}
+
+# ---- run ------------------------------------------------------------------
+pd_emit("started", job = job$job, project = found$root,
+        pamline = as.character(utils::packageVersion("pamline")), pid = Sys.getpid())
+
+result <- tryCatch(
+  switch(job$job,
+         inspect = job_inspect(cfg),
+         config_save = job_config_save(cfg),
+         config_save_as = job_config_save_as(cfg),
+         model_info = job_model_info(cfg),
+         model_download = job_model_download(cfg),
+         std_state = job_std_state(cfg),
+         std_plan = job_std_plan(cfg),
+         standardize = job_standardize(cfg),
+         scan = job_scan(cfg),
+         scan_results = job_scan_results(cfg),
+         check_deployments = job_check_deployments(cfg),
+         filter_info = job_filter_info(cfg),
+         filter = job_filter(cfg),
+         detect = job_detect(cfg),
+         process = job_process(cfg),
+         process_results = job_process_results(cfg),
+         validation_state = job_validation_state(cfg),
+         validation_draw = job_validation_draw(cfg),
+         validation_metrics = job_validation_metrics(cfg),
+         occupancy_build = job_occupancy_build(cfg),
+         occupancy_results = job_occupancy_results(cfg),
+         model_input = job_model_input(cfg),
+         soundscape = job_soundscape(cfg),
+         soundscape_results = job_soundscape_results(cfg),
+         soundscape_vis = job_soundscape_vis(cfg),
+         report_preview = job_report_preview(cfg),
+         report = job_report(cfg),
+         list(status = "failed", message = paste("unknown job:", job$job))),
+  error = function(e) list(status = "failed", message = conditionMessage(e)))
+
+if (!identical(result$status, "ok") && !is.null(pd_state$last_error) &&
+    grepl("see the log", result$message %||% "", fixed = TRUE)) {
+  result$message <- sub("see the log.", paste0("pamline said: ", pd_state$last_error),
+                        result$message, fixed = TRUE)
+}
+do.call(pd_emit, c(list("finished"), result))
+quit(status = if (identical(result$status, "ok")) 0L else 1L)
