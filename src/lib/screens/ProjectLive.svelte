@@ -63,6 +63,9 @@
     next[i] = Math.min(23, Math.max(0, n));
     set('soundscape', 'day_hours', next);
   };
+  // soundscape engine: "r" (default, as in pamline) or "maad" (Python, faster)
+  const getEngine = () => ((get('soundscape', 'engine') as string | null) === 'maad' ? 'maad' : 'r') as 'r' | 'maad';
+  const setEngine = (v: 'r' | 'maad') => set('soundscape', 'engine', v);
   const getSoundWorkers = () => (get('soundscape', 'workers') as number | null) ?? 0;
   const setSoundWorkers = (v: number) => set('soundscape', 'workers', v === 0 ? null : v);
   // the indices switched on, in pamline's order; saved as soundscape: acoustic_indices:
@@ -233,6 +236,9 @@
     <Card title={t('settings.soundscape')} hint={t('settings.soundscapeHint')}>
       <label class="check"><input type="checkbox" checked={Boolean(get('soundscape', 'enabled'))}
         onchange={(e) => set('soundscape', 'enabled', e.currentTarget.checked)} /> {t('settings.soundscapeOn')}</label>
+      <Pills label={t('settings.soundscapeEngine')} bind:value={getEngine, setEngine}
+        options={[{ value: 'r', label: t('settings.engineR') }, { value: 'maad', label: t('settings.engineMaad') }]} />
+      <span class="muted">{t(getEngine() === 'maad' ? 'settings.engineMaadHint' : 'settings.engineRHint')}</span>
       <div class="pair">
         <div>
           <label class="sub" for="s-swin">{t('settings.soundscapeWindow')}</label>

@@ -213,7 +213,21 @@
     "spectrogramView": "Spectrogram view",
     "viewApp": "App view",
     "viewPamline": "pamline picture",
-    "drawingSpec": "Drawing spectrogram…"
+    "drawingSpec": "Drawing spectrogram…",
+    "zoomTime": "Time zoom (horizontal)",
+    "zoomTimeIn": "Zoom in on time (Ctrl + mouse wheel)",
+    "zoomTimeOut": "Zoom out on time (Ctrl + mouse wheel)",
+    "zoomFreq": "Frequency zoom (vertical)",
+    "zoomFreqIn": "Zoom in on frequency (Ctrl + Shift + mouse wheel)",
+    "zoomFreqOut": "Zoom out on frequency (Ctrl + Shift + mouse wheel)",
+    "zoomReset": "Back to 1×",
+    "zoomResetAll": "Reset zoom",
+    "colours": "Colours",
+    "reverseColours": "Reverse",
+    "scheme": {
+      "theme": "App theme (default)", "viridis": "Viridis", "magma": "Magma", "inferno": "Inferno",
+      "turbo": "Turbo (rainbow)", "ocean": "Ocean blues", "greys": "Greys (dark on light)", "greysDark": "Greys (light on dark)"
+    }
   },
   "report": {
     "title": "Your results",
@@ -321,6 +335,7 @@
     "wholeFile": "whole file",
     "fileDone": "indices done",
     "batchSize": "Batch size",
+    "engine": "Engine",
     "nFiles": "{n} files",
     "highpass": "High-pass filter",
     "hz": "{n} Hz",
@@ -352,7 +367,7 @@
     "dielTitle": "Over 24 hours",
     "dielHint": "Mean value of each index by hour of the day, one line per site.",
     "phaseTitle": "Day and night",
-    "phaseHint": "Mean value of each index in the day hours and the night hours, by site.",
+    "phaseHint": "How each index varies in the day hours and the night hours, by site. Box: middle half of the analysed windows with the median line; whiskers and points: the rest.",
     "none": "No plots yet. Press Make plots and report."
   },
   "occupancy": {
@@ -479,6 +494,11 @@
     "sheetFormat": "Deployment sheet format",
     "sheetFormatHint": "How the sheet is laid out, if yours differs from pamline's",
     "sheetHeader": "The first row holds column names",
+    "soundscapeEngine": "Soundscape engine",
+    "engineR": "R",
+    "engineMaad": "maad (Python)",
+    "engineRHint": "The default, as in pamline. Needs nothing extra.",
+    "engineMaadHint": "Computes the same indices in Python with scikit-maad, with the same values as the R engine (differences only in the last digits). Faster: in pamline’s pilot of 1-hour 48 kHz recordings with 8 workers, about 500 files per hour against about 300 for R. Your computer may differ.",
     "gridPrefix": "Grid name prefix (empty: grids exactly as written)",
     "strictCheck": "Stop the scan when the deployment sheet has errors",
     "recoveryTime": "Retrieval time when none is given",
@@ -542,6 +562,8 @@
     "sheetNotOk": "Errors found: fix them before scanning",
     "sheetCounts": "{e} errors, {w} warnings, {i} notes",
     "sheetFixed": "Written: {files}. The original sheet is untouched.",
+    "sheetFilter": "Show",
+    "sheetFilters": { "ALL": "All", "ERROR": "Errors", "WARN": "Warnings", "INFO": "Notes" },
     "sheetPattern": "Suggested file name pattern:",
     "sheetCols": { "severity": "Level", "check": "Check", "column": "Column", "rows": "Rows", "found": "Found", "expected": "Expected", "fix": "What to do" },
     "intro": "Read every recording, check its quality and match it to the deployment sheet.",
@@ -706,6 +728,20 @@
   "model": {
     "default": "BirdNET default (global)",
     "custom": "My own classifier",
+    "v3": "BirdNET+ V3.0 (preview)",
+    "v3About": "BirdNET+ V3.0, the developer preview of BirdNET’s next model: global, about 11,000 species. It runs as a custom classifier, so everything else works as with the default model.",
+    "v3Precision": "Model size",
+    "v3Precisions": {
+      "fp16_pruned": "FP16 pruned, smallest (about {size} MB)",
+      "fp16": "FP16 (about {size} MB)",
+      "fp32": "FP32, full precision (about {size} MB)"
+    },
+    "v3Have": "downloaded",
+    "v3Ready": "BirdNET+ V3.0 · {n} species",
+    "v3Use": "Use this model",
+    "v3Checking": "Checking the file and writing the species list…",
+    "v3Size": "About {size} MB, downloaded once from zenodo.org and kept for all your projects.",
+    "v3Note": "A developer preview hosted by the BirdNET team on Zenodo (record 20703646). The files can change; a changed file fails its checksum and is not installed. Check the terms on the Zenodo page before publishing results. Its scores may not be comparable with v2.4, so check the confidence threshold on a short test run.",
     "defaultAbout": "BirdNET’s own model, trained on about 6,500 species of birds from around the world. It needs no training and works for any project.",
     "download": "Download the model",
     "again": "Try again",

@@ -27,6 +27,16 @@
   const checking = $derived(depcheck.status === 'checking');
   const dc = $derived(depcheck.result);
   const sevPalette = (sev: string) => (sev === 'ERROR' ? 'rose' : sev === 'WARN' ? 'peach' : 'sky');
+  let sevFilter = $state<'ALL' | 'ERROR' | 'WARN' | 'INFO'>('ALL');
+  const shown = $derived(dc ? dc.issues.filter((r) => sevFilter === 'ALL' || r.severity === sevFilter) : []);
+  // Hide columns that are empty in every row (Rows and Expected often are).
+  const hasRows = $derived(shown.some((r) => r.rows));
+  const hasExpected = $derived(shown.some((r) => r.expected));
+  const filters = $derived(
+    dc
+      ? ([['ALL', dc.issues.length], ['ERROR', dc.n_error], ['WARN', dc.n_warn], ['INFO', dc.n_info]] as const).filter(([k, n]) => k === 'ALL' || n > 0)
+      : []
+  );
 
   async function start() {
     await runScan(project.folder, force);
@@ -85,14 +95,34 @@
       {#if dc.fixed?.length}<p class="muted">{t('scan.sheetFixed', { files: dc.fixed.join(', ') })}</p>{/if}
       {#if dc.suggested_pattern}<p class="muted">{t('scan.sheetPattern')} <code>{dc.suggested_pattern}</code></p>{/if}
       {#if dc.issues.length}
-        <div class="table-wrap">
+        <div class="filters" role="group" aria-label={t('scan.sheetFilter')}>
+          {#each filters as [key, n] (key)}
+            <button type="button" class="chip" class:on={sevFilter === key} onclick={() => (sevFilter = key)}>
+              {t(`scan.sheetFilters.${key}`)} <span class="count">{n}</span>
+            </button>
+          {/each}
+        </div>
+        <div class="table-wrap issues-table">
           <table>
-            <thead><tr><th>{t('scan.sheetCols.severity')}</th><th>{t('scan.sheetCols.check')}</th><th>{t('scan.sheetCols.column')}</th><th>{t('scan.sheetCols.rows')}</th><th>{t('scan.sheetCols.found')}</th><th>{t('scan.sheetCols.expected')}</th><th>{t('scan.sheetCols.fix')}</th></tr></thead>
+            <thead>
+              <tr>
+                <th class="lvl">{t('scan.sheetCols.severity')}</th>
+                <th>{t('scan.sheetCols.check')}</th>
+                {#if hasRows}<th>{t('scan.sheetCols.rows')}</th>{/if}
+                <th>{t('scan.sheetCols.found')}</th>
+                {#if hasExpected}<th>{t('scan.sheetCols.expected')}</th>{/if}
+                <th>{t('scan.sheetCols.fix')}</th>
+              </tr>
+            </thead>
             <tbody>
-              {#each dc.issues as row, i (i)}
+              {#each shown as row, i (i)}
                 <tr>
-                  <td><Badge palette={sevPalette(row.severity)}>{row.severity}</Badge></td>
-                  <td>{row.check}</td><td>{row.column}</td><td>{row.rows}</td><td>{row.found}</td><td>{row.expected}</td><td>{row.fix}</td>
+                  <td class="lvl"><Badge palette={sevPalette(row.severity)}>{row.severity}</Badge></td>
+                  <td><span class="chk">{row.check.replace(/_/g, ' ')}</span>{#if row.column}<span class="col">{row.column}</span>{/if}</td>
+                  {#if hasRows}<td class="rows">{row.rows ?? ''}</td>{/if}
+                  <td class="wrap">{row.found ?? ''}</td>
+                  {#if hasExpected}<td class="wrap">{row.expected ?? ''}</td>{/if}
+                  <td class="wrap">{row.fix ?? ''}</td>
                 </tr>
               {/each}
             </tbody>
@@ -173,6 +203,20 @@
   .ok .name { color: var(--muted); font-weight: var(--weight-regular); }
   .hint { color: var(--muted); }
   .table-wrap { overflow-x: auto; max-height: 420px; }
+  .filters { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .chip { border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 999px;
+    padding: 4px 12px; font-size: var(--text-sm); cursor: pointer; }
+  .chip.on { color: var(--fg, inherit); border-color: currentColor; font-weight: var(--weight-semibold); }
+  .count { opacity: 0.7; margin-left: 4px; }
+  .issues-table { max-height: 520px; }
+  .issues-table table { table-layout: auto; width: 100%; }
+  .issues-table th { position: sticky; top: 0; background: var(--surface, var(--bg)); z-index: 1; }
+  .issues-table td, .issues-table th { vertical-align: top; text-align: left; }
+  .issues-table .lvl { width: 1%; white-space: nowrap; }
+  .issues-table .rows { white-space: nowrap; }
+  .issues-table .wrap { white-space: normal; overflow-wrap: anywhere; min-width: 160px; max-width: 360px; }
+  .chk { display: block; font-weight: var(--weight-medium); text-transform: capitalize; }
+  .col { display: block; color: var(--muted); font-size: var(--text-xs, 12px); font-family: var(--font-mono); }
   table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
   th, td { text-align: left; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); white-space: nowrap; }
   th { color: var(--muted); font-weight: var(--weight-medium); position: sticky; top: 0; background: var(--surface); }

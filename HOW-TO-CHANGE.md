@@ -12,7 +12,7 @@ keep the window open: when you save a file, the app updates by itself.
 | The demo numbers shown on screen | `src/lib/mock/demo.ts` |
 | An icon, or add a new one | `src/lib/components/Icon.svelte` |
 | The logo in the sidebar | `src/lib/components/Logo.svelte` |
-| The app icon (installer, taskbar, dock) | replace `src-tauri/icons/app-icon.png` (1024×1024; drawing in `app-icon.svg`), then run `pnpm tauri icon src-tauri/icons/app-icon.png` and delete the `android` and `ios` folders it makes |
+| The app icon (installer, taskbar, dock) | replace `src-tauri/icons/app-icon.png` (1024×1024, transparent; also update `static/logo.png`, `static/favicon.png`, `site/logo.png` and `site/favicon.png`), then run `pnpm tauri icon src-tauri/icons/app-icon.png` and delete the `android` and `ios` folders it makes |
 | The look of all buttons / cards / pills | `src/lib/components/Button.svelte`, `Card.svelte`, `Pills.svelte` |
 | What is on one screen | `src/lib/screens/<Step>Live.svelte` (in the app) and `<Step>Demo.svelte` (in a browser); the route file only picks one |
 | Window size and title | `src-tauri/tauri.conf.json` → `app.windows` |

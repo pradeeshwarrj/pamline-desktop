@@ -49,6 +49,9 @@ export interface JobSpec {
   /** project_create / config_save_as: the settings file to write. */
   target?: string;
   force?: boolean;
+  /** model_download: which model (default BirdNET v2.4) and its precision (BirdNET+ V3.0). */
+  model?: 'birdnet_v2.4' | 'birdnet_v3.0';
+  precision?: string;
   /** check_deployments: also write a corrected copy of the sheet. */
   fix?: boolean;
 }

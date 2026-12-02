@@ -27,7 +27,8 @@
     return {
       window_mins: v('window_mins') as number | null, low_stop_hz: v('low_stop_hz') as number | null,
       day_hours: v('day_hours') as number[] | null, indices: v('acoustic_indices') as string[] | null,
-      batch_size: v('batch_size') as number | null, workers: v('workers') as number | null
+      batch_size: v('batch_size') as number | null, workers: v('workers') as number | null,
+      engine: (v('engine') as string | null) === 'maad' ? 'maad' : 'r'
     };
   });
   const computing = $derived(isActive(soundscapeJob.status));
@@ -46,6 +47,7 @@
   <Card title={t('soundscape.settingsTitle')} hint={t('process.rulesHint')}>
     {#if s}
       <dl>
+        <dt>{t('soundscape.engine')}</dt><dd>{t(s.engine === 'maad' ? 'settings.engineMaad' : 'settings.engineR')}</dd>
         <dt>{t('soundscape.window')}</dt>
         <dd>{s.window_mins ? t('soundscape.minutes', { n: s.window_mins }) : t('soundscape.wholeFile')}</dd>
         <dt>{t('soundscape.highpass')}</dt><dd>{t('soundscape.hz', { n: s.low_stop_hz ?? 0 })}</dd>

@@ -33,7 +33,17 @@
   // ---- which model the draft uses ----
   const isDefault = $derived(!!info && same(str('model_dir'), info.dir) && str('classifier_name') === info.name);
   let wantDefault = $state(false); // chosen, but not downloaded yet
-  const mode = $derived(isDefault || wantDefault ? 'default' : 'custom');
+
+  // BirdNET+ V3.0 (developer preview): one folder, a file per precision
+  const v3List = $derived(info?.v3_models ?? []);
+  const v3Current = $derived(
+    info && same(str('model_dir'), info.v3_dir) ? v3List.find((m) => m.classifier_name === str('classifier_name')) : undefined
+  );
+  const isV3 = $derived(!!v3Current);
+  let wantV3 = $state(false);        // chosen, but not downloaded yet
+  let v3Pick = $state('fp16_pruned'); // the precision shown in the picker
+  const v3Entry = $derived(v3List.find((m) => m.precision === (isV3 ? v3Current!.precision : v3Pick)));
+  const mode = $derived(isV3 || wantV3 ? 'v3' : isDefault || wantDefault ? 'default' : 'custom');
 
   const lang = $derived.by(() => {
     const labels = slash(str('labels_file'));
@@ -47,31 +57,52 @@
     set('classifier_name', info.name);
     set('labels_file', `${slash(info.labels_dir)}/${info.languages.includes(code) ? code : (info.languages[0] ?? 'en_us')}.txt`);
     wantDefault = false;
+    wantV3 = false;
   }
 
-  // Back to the user's own classifier: what the saved settings had, if that was not the default model.
+  // BirdNET+ V3.0: pamline writes <name>_Labels.txt next to the model, which is where it looks by default.
+  function applyV3(precision: string) {
+    const entry = v3List.find((m) => m.precision === precision);
+    if (!info || !entry?.downloaded) return;
+    set('model_dir', slash(info.v3_dir));
+    set('classifier_name', entry.classifier_name);
+    set('labels_file', null);
+    v3Pick = precision;
+    wantV3 = false;
+    wantDefault = false;
+  }
+
+  // Back to the user's own classifier: what the saved settings had, if that was not one of the app's models.
   function applyCustom() {
     const saved = (k: string) => f?.settings.find((s) => s.section === 'birdnet' && s.key === k)?.value as string | undefined;
     const savedDir = saved('model_dir');
-    const usable = !!savedDir && !(info && same(savedDir, info.dir));
+    const usable = !!savedDir && !(info && (same(savedDir, info.dir) || same(savedDir, info.v3_dir)));
     set('model_dir', usable ? savedDir : 'models/custom_classifier');
     set('classifier_name', usable ? (saved('classifier_name') ?? 'CustomClassifier') : 'CustomClassifier');
     set('labels_file', null);
     wantDefault = false;
+    wantV3 = false;
   }
 
   const choice = {
-    get value() { return mode as 'default' | 'custom'; },
-    set value(v: 'default' | 'custom') {
-      if (v === 'default') { if (info?.downloaded) applyDefault(lang); else wantDefault = true; }
-      else applyCustom();
+    get value() { return mode as 'default' | 'v3' | 'custom'; },
+    set value(v: 'default' | 'v3' | 'custom') {
+      if (v === 'default') { wantV3 = false; if (info?.downloaded) applyDefault(lang); else wantDefault = true; }
+      else if (v === 'v3') {
+        wantDefault = false;
+        const entry = v3List.find((m) => m.precision === v3Pick);
+        if (entry?.downloaded) applyV3(v3Pick); else wantV3 = true;
+      } else applyCustom();
     }
   };
 
-  // a finished download selects the model
+  // a finished download selects the model that was downloaded
   let seen = model.finished;
   $effect(() => {
-    if (model.finished !== seen) { seen = model.finished; applyDefault(); }
+    if (model.finished === seen) return;
+    seen = model.finished;
+    if (model.finishedWhat.startsWith('birdnet_v3.0:')) applyV3(model.finishedWhat.split(':')[1]);
+    else applyDefault();
   });
 
   async function chooseModel() {
@@ -102,7 +133,7 @@
 
 <Card title={t('project.model')} hint={t('settings.modelHint')}>
   <Pills label={t('project.model')} bind:value={choice.value}
-    options={[{ value: 'default', label: t('model.default') }, { value: 'custom', label: t('model.custom') }]} />
+    options={[{ value: 'default', label: t('model.default') }, { value: 'v3', label: t('model.v3') }, { value: 'custom', label: t('model.custom') }]} />
 
   {#if mode === 'default'}
     <p class="muted">{t('model.defaultAbout')}</p>
@@ -137,6 +168,42 @@
       {#if model.message}<p class="problem">{model.message}</p>{/if}
     {/if}
     <p class="muted small">{t('model.license')}</p>
+  {:else if mode === 'v3'}
+    <p class="muted">{t('model.v3About')}</p>
+
+    <label class="sub" for="s-v3p">{t('model.v3Precision')}</label>
+    <select id="s-v3p" class="input" value={isV3 ? v3Current?.precision : v3Pick} disabled={model.downloading}
+      onchange={(e) => { v3Pick = e.currentTarget.value; if (v3List.find((m) => m.precision === v3Pick)?.downloaded) applyV3(v3Pick); }}>
+      {#each v3List as m (m.precision)}
+        <option value={m.precision}>{t(`model.v3Precisions.${m.precision}`, { size: Math.round(m.size_mb) })}{m.downloaded ? ` · ${t('model.v3Have')}` : ''}</option>
+      {/each}
+    </select>
+
+    {#if v3Entry?.downloaded}
+      <div class="row">
+        <Badge palette="mint">{t('model.v3Ready', { n: (v3Entry.n_species ?? 0).toLocaleString() })}</Badge>
+        {#if info}<Button variant="ghost" size="sm" onclick={() => showFolder(info.v3_dir)}>{t('model.showFolder')}</Button>{/if}
+        {#if !isV3}<Button size="sm" onclick={() => applyV3(v3Entry.precision)}>{t('model.v3Use')}</Button>{/if}
+      </div>
+    {:else if model.downloading}
+      <ProgressBar percent={model.phase === 'verify' ? 100 : Math.min(99, percent)} indeterminate={model.phase === 'verify'}
+        label={t('model.downloading')} />
+      <div class="row">
+        <span class="muted">
+          {model.phase === 'verify' ? t('model.v3Checking') : t('model.downloadingOf', { done: mb(model.done), total: mb(model.total) })}
+        </span>
+        <Button size="sm" onclick={stopModelDownload}>{t('model.cancel')}</Button>
+      </div>
+    {:else if v3Entry}
+      <div class="row">
+        <Button variant="primary" onclick={() => downloadModel(project.folder, 'birdnet_v3.0', v3Entry.precision)} disabled={!project.folder}>
+          {model.message ? t('model.again') : t('model.download')}
+        </Button>
+        <span class="muted">{t('model.v3Size', { size: Math.round(v3Entry.size_mb) })}</span>
+      </div>
+      {#if model.message}<p class="problem">{model.message}</p>{/if}
+    {/if}
+    <p class="muted small">{t('model.v3Note')}</p>
   {:else}
     <div class="row">
       <div class="file">

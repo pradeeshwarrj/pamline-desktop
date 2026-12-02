@@ -10,6 +10,10 @@ pamline Desktop is a new app for the **pamline** R package (1.0.0). It continues
 ### Added
 - Scan step: **Deployment sheet check** (`pam_check_deployment_sheet`). It reports header, grid, date, time and coordinate problems before scanning, suggests a file name pattern, and can write a corrected copy of the sheet (`*_fixed.csv` and `*_fixed_changes.csv`) without touching the original.
 - More settings: option to stop the scan when the deployment sheet has errors (`deployments: strict_check`).
+- Project step: a third model choice, **BirdNET+ V3.0 (preview)**, next to BirdNET default and your own classifier. It is downloaded in a precision you pick, with a progress bar; a dropped connection resumes where it stopped, and the file is checked against pamline's checksum. The project then uses it as a custom classifier. The default model is unchanged.
+- Project step (soundscape settings): a **soundscape engine** switch, R (default) or maad. maad computes the same indices in Python with scikit-maad, which is now bundled in the runtime; pamline's pilot measured about 500 files per hour against about 300 for R (1-hour 48 kHz recordings, 8 workers). The Soundscape step shows the engine in use, and a clear message appears if scikit-maad is missing.
+- Visualize step: the day and night comparison is drawn as box-and-whisker plots of every analysed window (median, quartiles, whiskers at 1.5 × IQR, outliers) instead of bars of the mean. The HTML report uses the same plots. If they cannot be made, pamline's own bar plots are used.
+- Validate step: spectrogram colour schemes (with a reverse option) and separate time and frequency zoom with scrolling.
 - The runtime smoke test checks `pam_ffmpeg_available()`.
 
 ### Changed

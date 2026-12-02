@@ -47,6 +47,8 @@ pip = "*"
 
 [pypi-dependencies]
 birdnet = ">=0.2.16, <0.3"
+# pamline's maad soundscape engine (soundscape: engine: maad); soundfile and numpy come with birdnet
+scikit-maad = ">=1.5, <2"
 
 # r-av: on conda-forge for every platform except Apple Silicon
 [target.win-64.dependencies]

@@ -119,32 +119,59 @@ export function parseColour(css: string): [number, number, number] {
   return m ? [Number(m[0]), Number(m[1]), Number(m[2])] : [0, 0, 0];
 }
 
+/** Colour schemes the user can pick. `stops` run from quiet to loud; null follows the app theme. */
+export const SPECTROGRAM_SCHEMES = [
+  { id: 'theme', stops: null },
+  { id: 'viridis', stops: ['#440154', '#3b528b', '#21918c', '#5ec962', '#fde725'] },
+  { id: 'magma', stops: ['#000004', '#3b0f70', '#8c2981', '#de4968', '#fe9f6d', '#fcfdbf'] },
+  { id: 'inferno', stops: ['#000004', '#420a68', '#932667', '#dd513a', '#fca50a', '#fcffa4'] },
+  { id: 'turbo', stops: ['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef34', '#faba39', '#f66b19', '#ca2a04', '#7a0403'] },
+  { id: 'ocean', stops: ['#03045e', '#0077b6', '#00b4d8', '#90e0ef', '#caf0f8'] },
+  { id: 'greys', stops: ['#ffffff', '#bdbdbd', '#6e6e6e', '#262626', '#000000'] },
+  { id: 'greysDark', stops: ['#000000', '#3a3a3a', '#8a8a8a', '#cfcfcf', '#ffffff'] }
+] as const;
+export type SpectrogramSchemeId = (typeof SPECTROGRAM_SCHEMES)[number]['id'];
+
+/** 256-step colour table from a list of stops (linear blend between stops). */
+function colourTable(stops: string[]): Uint8ClampedArray {
+  const pts = stops.map(parseColour);
+  const lut = new Uint8ClampedArray(256 * 3);
+  for (let i = 0; i < 256; i++) {
+    const x = (i / 255) * (pts.length - 1);
+    const k = Math.min(pts.length - 2, Math.floor(x));
+    const u = x - k;
+    for (let c = 0; c < 3; c++) lut[i * 3 + c] = pts[k][c] + (pts[k + 1][c] - pts[k][c]) * u;
+  }
+  return lut;
+}
+
 /**
- * Paint the spectrogram onto a canvas with a three-stop colour ramp:
- * quiet → background, middle → pastel tint, loud → pastel ink.
+ * Paint the spectrogram onto a canvas. `stops` are the colours from quiet to
+ * loud (two or more); the default app look is background → pastel tint → pastel ink.
  */
 export function paintSpectrogram(
   canvas: HTMLCanvasElement,
   data: SpectrogramData,
-  colours: { quiet: string; middle: string; loud: string }
+  stops: string[],
+  reverse = false
 ): void {
   canvas.width = data.cols;
   canvas.height = data.rows;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   const img = ctx.createImageData(data.cols, data.rows);
-  const q = parseColour(colours.quiet), m = parseColour(colours.middle), l = parseColour(colours.loud);
+  const lut = colourTable(reverse ? [...stops].reverse() : stops);
   const span = data.highDb - data.lowDb;
   for (let c = 0; c < data.cols; c++) {
     for (let r = 0; r < data.rows; r++) {
       let t = (data.values[c * data.rows + r] - data.lowDb) / span;
       t = t <= 0 ? 0 : t >= 1 ? 1 : Math.pow(t, 0.8);
-      const [a, b, u] = t < 0.5 ? [q, m, t * 2] : [m, l, (t - 0.5) * 2];
+      const i = Math.round(t * 255) * 3;
       const y = data.rows - 1 - r; // low frequencies at the bottom
       const o = (y * data.cols + c) * 4;
-      img.data[o] = a[0] + (b[0] - a[0]) * u;
-      img.data[o + 1] = a[1] + (b[1] - a[1]) * u;
-      img.data[o + 2] = a[2] + (b[2] - a[2]) * u;
+      img.data[o] = lut[i];
+      img.data[o + 1] = lut[i + 1];
+      img.data[o + 2] = lut[i + 2];
       img.data[o + 3] = 255;
     }
   }

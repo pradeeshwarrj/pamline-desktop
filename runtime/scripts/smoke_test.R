@@ -84,6 +84,11 @@ pf_python <- tryCatch(pamline:::pam_birdnet_python_path(prefix), error = functio
 record("pamline finds this Python", isTRUE(file.exists(pf_python)),
        if (isTRUE(file.exists(pf_python))) pf_python else paste("pamline looks for", pf_python))
 
+# --- the maad soundscape engine (soundscape: engine: maad): scikit-maad in this Python ---
+maad <- tryCatch(pamline:::pam_soundscape_py_check(pf_python), error = function(e) list(ok = FALSE, versions = NA, message = conditionMessage(e)))
+record("maad soundscape engine", isTRUE(maad$ok),
+       if (isTRUE(maad$ok)) maad$versions else paste(utils::tail(strsplit(if (is.null(maad$message)) "" else maad$message, "\n", fixed = TRUE)[[1]], 2), collapse = " | "))
+
 # --- Optional: the user's custom model and a real recording ---
 script <- tryCatch(pamline:::pam_birdnet_py_script(), error = function(e) "")
 if (length(args) >= 2) {

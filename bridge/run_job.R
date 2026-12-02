@@ -44,6 +44,7 @@ bridge_dir <- local({
 source(file.path(bridge_dir, "protocol.R"))
 source(file.path(bridge_dir, "config_edit.R"))
 source(file.path(bridge_dir, "standardize.R"))
+source(file.path(bridge_dir, "soundscape_plots.R"))
 `%||%` <- function(a, b) if (is.null(a)) b else a
 # no animated progress bars: the app shows progress from the events
 options(cli.progress_show_after = Inf, cli.dynamic = FALSE, cli.num_colors = 1)
@@ -239,6 +240,9 @@ for (unavailable in PD_UNAVAILABLE_INDICES) cfg$soundscape$acoustic_indices[[una
 if (is.null(cfg$birdnet$python_env) && nzchar(job$runtime %||% "")) {
   cfg$birdnet$python_env <- job$runtime   # BirdNET runs with the bundled Python
 }
+if (is.null(cfg$soundscape$python_env) && nzchar(job$runtime %||% "")) {
+  cfg$soundscape$python_env <- job$runtime   # so does the maad soundscape engine (scikit-maad is in the runtime)
+}
 
 # ---- jobs ----------------------------------------------------------------
 
@@ -281,6 +285,7 @@ EDITABLE <- list(
   list("occupancy", "min_detections", "integer"),
   list("occupancy", "run_id", "text"),
   list("soundscape", "enabled", "boolean"),
+  list("soundscape", "engine", "text"),             # "r" or "maad"
   list("soundscape", "window_mins", "integer_or_null"),
   list("soundscape", "low_stop_hz", "number"),
   list("soundscape", "workers", "integer_or_null"),
@@ -525,10 +530,28 @@ job_config_save_as <- function(cfg) {
 # project's settings point at it.
 BIRDNET_MODEL_NAME <- "audio-model"
 
-global_model_dir <- function() {
+global_model_dir <- function(variant = "birdnet-v2.4") {
   base <- if (length(job$models_dir) == 1 && nzchar(job$models_dir)) job$models_dir
           else file.path(tools::R_user_dir("pamline", which = "data"), "models")
-  pd_norm(file.path(base, "birdnet-v2.4"))
+  pd_norm(file.path(base, variant))
+}
+
+# BirdNET+ V3.0 (developer preview), downloaded by pamline's own pam_birdnet_download().
+# Several precisions can sit in one folder: each file name carries its precision.
+BIRDNET_V3_DIR <- "birdnet-v3.0"
+
+v3_model_table <- function() {
+  dir <- global_model_dir(BIRDNET_V3_DIR)
+  tab <- pamline::pam_birdnet_models()
+  tab <- tab[tab$model == "birdnet_v3.0", , drop = FALSE]
+  lapply(seq_len(nrow(tab)), function(i) {
+    name <- tab$classifier_name[i]
+    model_file <- file.path(dir, paste0(name, ".tflite"))
+    labels_file <- file.path(dir, paste0(name, "_Labels.txt"))
+    ready <- file.exists(model_file) && file.exists(labels_file)
+    list(precision = tab$precision[i], size_mb = tab$size_mb[i], classifier_name = name, downloaded = ready,
+         n_species = if (ready) length(readLines(labels_file, warn = FALSE)) else NA_integer_)
+  })
 }
 
 job_model_info <- function(cfg) {
@@ -547,11 +570,59 @@ job_model_info <- function(cfg) {
           labels_dir = file.path(dir, "labels"), languages = I(languages),
           n_species = meta$n_species %||% NA_integer_, version = meta$version %||% "2.4",
           size_mb = if (file.exists(model_file)) round(file.size(model_file) / 1024^2, 1) else NA_real_,
-          license = meta$license %||% "CC BY-NC-SA 4.0 (non-commercial use; research and education count)")
+          license = meta$license %||% "CC BY-NC-SA 4.0 (non-commercial use; research and education count)",
+          v3_dir = global_model_dir(BIRDNET_V3_DIR),
+          v3_models = tryCatch(v3_model_table(), error = function(e) list()))
   list(status = "ok")
 }
 
+# BirdNET+ V3.0. The model file is fetched by fetch_file.py in the bundled Python, which
+# resumes after a dropped connection (Zenodo downloads of 70 MB and more do drop) and
+# checks pamline's checksum; it reports bytes for the progress bar. pamline's own
+# pam_birdnet_download() then finds the verified model, writes the species list from
+# the labels file and returns, so the folder is exactly what pamline expects.
+job_model_download_v3 <- function(cfg) {
+  precision <- job$precision %||% "fp16_pruned"
+  tab <- pamline::pam_birdnet_models()
+  row <- tab[tab$model == "birdnet_v3.0" & tab$precision == precision, , drop = FALSE]
+  if (!nrow(row)) return(list(status = "failed", message = paste("Unknown precision for BirdNET+ V3.0:", precision)))
+  dir <- global_model_dir(BIRDNET_V3_DIR)
+  runtime <- if (length(job$runtime) == 1 && nzchar(job$runtime)) job$runtime else Sys.getenv("CONDA_PREFIX")
+  python <- if (.Platform$OS.type == "windows") file.path(runtime, "python.exe") else file.path(runtime, "bin", "python")
+  if (!file.exists(python)) return(list(status = "failed", message = paste("The bundled Python was not found:", python)))
+
+  problem <- NULL
+  relay <- function(line, proc) {
+    cat(line, "\n", sep = "")                      # progress lines already use the app's protocol
+    flush(stdout())
+    if (grepl('"type": "download_failed"', line, fixed = TRUE)) {
+      problem <<- tryCatch(jsonlite::fromJSON(sub("^@@PAM ", "", line))$message, error = function(e) line)
+    }
+  }
+  args <- c("-u", file.path(bridge_dir, "fetch_file.py"), "--url", row$url,
+            "--dest", file.path(dir, paste0(row$classifier_name, ".tflite")), "--md5", row$md5,
+            "--size", format(round(row$size_mb * 1024^2), scientific = FALSE))
+  res <- tryCatch(
+    processx::run(python, args, error_on_status = FALSE, stderr_to_stdout = TRUE,
+                  stdout_line_callback = relay, echo_cmd = FALSE),
+    error = function(e) list(status = 1L, error = conditionMessage(e)))
+  if (!identical(res$status, 0L)) {
+    return(list(status = "failed", message = problem %||% res$error %||% "The model could not be downloaded."))
+  }
+
+  # the model is in place and verified: pamline writes the species list (a small download)
+  pd_emit("download", phase = "verify")
+  err <- tryCatch({
+    with_log_events(pamline::pam_birdnet_download("birdnet_v3.0", precision = precision, dest = dir, overwrite = FALSE))
+    NULL
+  }, error = function(e) conditionMessage(e))
+  if (!is.null(err)) return(list(status = "failed", message = paste("The species list could not be downloaded.", err)))
+  pd_emit("download", phase = "done")
+  job_model_info(cfg)
+}
+
 job_model_download <- function(cfg) {
+  if (identical(job$model, "birdnet_v3.0")) return(job_model_download_v3(cfg))
   dir <- global_model_dir()
   runtime <- if (length(job$runtime) == 1 && nzchar(job$runtime)) job$runtime else Sys.getenv("CONDA_PREFIX")
   python <- if (.Platform$OS.type == "windows") file.path(runtime, "python.exe") else file.path(runtime, "bin", "python")
@@ -751,7 +822,7 @@ emit_soundscape <- function(cfg) {
   run_id <- cfg$run_id %||% cfg$soundscape$run_id %||% "run01"   # pamline writes its report under this name
   report <- file.path(dir, "reports", paste0("Soundscape_Report_", run_id, ".html"))
   sc <- cfg$soundscape
-  settings <- list(window_mins = sc$window_mins, low_stop_hz = sc$low_stop_hz,
+  settings <- list(engine = sc$engine %||% "r", window_mins = sc$window_mins, low_stop_hz = sc$low_stop_hz,
                    day_hours = unlist(sc$day_hours), indices = names(sc$acoustic_indices))
   # a stopped or running run has results so far (raw) but no summaries yet
   raw_path <- file.path(dir, "soundscape_raw.csv")
@@ -783,6 +854,20 @@ job_soundscape <- function(cfg) {
   }
   if (!requireNamespace("soundecology", quietly = TRUE)) {
     return(list(status = "failed", message = "The R package soundecology is missing from the analysis engine, so the indices cannot be computed."))
+  }
+  engine <- cfg$soundscape$engine %||% "r"
+  if (identical(engine, "maad")) {
+    # pamline's own message points to pam_birdnet_setup(), which the app does not use
+    chk <- tryCatch(pamline:::pam_soundscape_py_check(pamline:::pam_soundscape_python(cfg)), error = function(e) list(ok = FALSE, message = conditionMessage(e)))
+    if (!isTRUE(chk$ok)) {
+      detail <- strsplit(chk$message %||% "", "\n", fixed = TRUE)[[1]]
+      detail <- utils::tail(detail[nzchar(trimws(detail))], 1)   # the last line is the cause, the rest is a traceback
+      return(list(status = "failed", message = paste(c(
+        "The maad engine cannot start: scikit-maad was not found in the analysis engine.",
+        "Switch the soundscape engine back to R on the Project screen, or reinstall pamline Desktop.",
+        detail[nzchar(trimws(detail))]), collapse = "\n")))
+    }
+    pd_emit("log", level = "INFO", stage = "app", text = paste("Soundscape engine: maad", chk$versions))
   }
   if (!file.exists(file.path(cfg$paths$metadata, "audio_master.csv"))) {
     pd_emit("stage", stage = "scan", label = "Scanning recordings")
@@ -835,6 +920,28 @@ job_soundscape <- function(cfg) {
   list(status = "ok", minutes = round(as.numeric(res$duration), 2), warnings = res$warnings)
 }
 
+# The plots and the report. The 24-hour plots are pamline's own; the day/night
+# comparison is drawn as box plots of every analysed window (see soundscape_plots.R)
+# instead of pamline's bars. The report gets the same box plots. If the box plots
+# cannot be made, pamline's own bar plots are used so the step still works.
+sc_make_vis <- function(cfg, made, dir, master_path) {
+  plots_dir <- file.path(dir, "plots")
+  boxes <- tryCatch({
+    win <- sc_window_phase(made$raw, data.table::fread(master_path, fill = TRUE), cfg)
+    dir.create(plots_dir, recursive = TRUE, showWarnings = FALSE)
+    sc_phase_boxplots(win, out_dir = plots_dir)
+  }, error = function(e) e)
+  if (inherits(boxes, "error") || !length(boxes)) {
+    why <- if (inherits(boxes, "error")) conditionMessage(boxes) else "no index had values"
+    pam_log("WARN", paste("Box plots were not made (", why, "); using pamline's bar plots instead."), stage = "02c_soundscape_vis")
+    return(pam_soundscape_run_vis(cfg, sc_results = made))
+  }
+  hourly <- pam_soundscape_plot_diel(made$hourly, out_dir = plots_dir, cfg = cfg)
+  vis <- list(hourly_plots = hourly, diel_plots = boxes)
+  pam_soundscape_report(cfg, sc_results = made, vis_results = vis)
+  vis
+}
+
 # Stage 2c: diel plots and the HTML report, from the summaries already written.
 job_soundscape_vis <- function(cfg) {
   dir <- soundscape_dir(cfg)
@@ -862,7 +969,7 @@ job_soundscape_vis <- function(cfg) {
     return(list(status = "failed", message = paste("Could not summarise the results so far:", conditionMessage(made))))
   }
   res <- with_log_events(pam_run_stage("02c_soundscape_vis",
-                                       function(cfg) pam_soundscape_run_vis(cfg, sc_results = made), cfg))
+                                       function(cfg) sc_make_vis(cfg, made, dir, master_path), cfg))
   if (res$status != "ok") return(list(status = "failed", message = "Making the plots failed; see the log."))
   emit_soundscape(cfg)
   list(status = "ok")

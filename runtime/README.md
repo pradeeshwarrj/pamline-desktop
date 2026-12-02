@@ -10,6 +10,7 @@ inside the installer. Users never install R, Python or ffmpeg.
 | pamline | a fixed GitHub commit (the 1.0.0 release) | `scripts/install_r_extras.R` |
 | Python | 3.12 | conda-forge |
 | BirdNET (`birdnet`) | 0.2.16 (`>=0.2.16,<0.3`, as pamline requires) | PyPI |
+| scikit-maad | `>=1.5,<2` (pamline's maad soundscape engine; adds scikit-image, matplotlib and pywavelets) | PyPI |
 | TensorFlow | 2.21 (2.16 on Intel Macs) | PyPI |
 | ffmpeg | 8.x | conda-forge |
 | pandoc | 3.x (for the HTML report) | conda-forge |
