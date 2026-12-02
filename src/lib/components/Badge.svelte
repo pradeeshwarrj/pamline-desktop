@@ -24,7 +24,10 @@
     font-weight: var(--weight-medium);
     background: var(--accent-tint);
     color: var(--accent-ink);
-    white-space: nowrap;
+    /* short badges stay on one line; a very long one (e.g. a deep file path) breaks instead of widening the page */
+    max-width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .badge.round { border-radius: var(--radius-pill); padding: 3px 9px; }
   .badge.neutral { background: var(--soft); color: var(--muted); }

@@ -1,8 +1,8 @@
 [package]
 name = "pamline-desktop"
-version = "0.3.0"
+version = "1.0.0"
 description = "pamline Desktop: passive acoustic monitoring workflow"
-authors = ["Pradeeshwar Rajagopal James"]
+authors = ["Pradeeshwar R. J.", "Babu S."]
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html

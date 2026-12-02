@@ -128,15 +128,18 @@ jobs:
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v__VERSION__' }}
           releaseName: "pamline __VERSION__"
           releaseBody: |
+            pamline Desktop 1.0.0, the first stable release, for pamline 1.0.0.
             Install, then start pamline. The first start sets up the analysis
             engine once (1-5 minutes, no internet needed).
+            Please cite pamline (and BirdNET) when you use it: see "Citing"
+            in the README.
             Windows: if SmartScreen warns, choose "More info" -> "Run anyway".
             macOS (the app is not yet notarized by Apple): drag pamline to
             Applications, then either open it once and choose System Settings ->
             Privacy & Security -> "Open Anyway", or run in Terminal:
               xattr -cr /Applications/pamline.app
           releaseDraft: true
-          prerelease: true
+          prerelease: false
           args: --config src-tauri/tauri.release.conf.json --bundles ${{ matrix.bundles }}
 
       - name: Sizes

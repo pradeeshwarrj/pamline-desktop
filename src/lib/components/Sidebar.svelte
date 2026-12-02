@@ -19,6 +19,7 @@
   import { occupancy } from '$lib/backend/occupancy.svelte';
   import { calibration } from '$lib/backend/calibrate.svelte';
   import { activity } from '$lib/backend/activity.svelte';
+  import { exportState } from '$lib/backend/export.svelte';
   import { soundscape, soundscapeJob } from '$lib/backend/soundscape.svelte';
   import { report } from '$lib/backend/report.svelte';
   import { t } from '$lib/i18n';
@@ -53,6 +54,7 @@
     }
     if (calibration.info?.applied) out.calibrate = { done: true };
     if (Object.values(activity.results).some(Boolean)) out.activity = { done: true };
+    if (Object.values(exportState.results).some(Boolean)) out.export = { done: true };
     if (soundscape.info?.report) out.visualize = { done: true };
     if (isActive(soundscapeJob.status) && soundscapeJob.total) {
       out.soundscape = { note: `${Math.floor(((soundscapeJob.done + soundscapeJob.failed) / soundscapeJob.total) * 100)}%` };
@@ -114,6 +116,7 @@
     <ThemeSwitch />
     {#if !inApp}
       <span class="version">{t('app.version')}</span>
+      <p class="cite"><b>{t('app.citeLabel')}</b><br />{t('app.cite', { version: '1.0.0' })}</p>
     {:else}
       {#if appInfo.runtimeFound === false}
         <span class="version warn" title={appInfo.runtimeMessage}>{t('app.runtimeMissing')}</span>
@@ -121,6 +124,7 @@
       <span class="version">
         {t('app.versionLine', { app: appInfo.app || '–' })}{appInfo.pamline ? ` · pamline ${appInfo.pamline}` : ''}
       </span>
+      <p class="cite"><b>{t('app.citeLabel')}</b><br />{t('app.cite', { version: appInfo.app || '1.0.0' })}</p>
       <button class="link" onclick={() => saveDiagnostics(project.folder, { title: t('app.diagnosticsTitle'), kind: t('app.textFiles') })}
         disabled={appInfo.diagnosticsBusy}>
         {appInfo.diagnosticsBusy ? t('app.diagnosticsBusy') : t('app.diagnostics')}
@@ -176,6 +180,8 @@
 
   .foot { margin-top: auto; display: flex; flex-direction: column; gap: var(--space-3); padding: 0 var(--space-2); }
   .version { font-size: var(--text-xs); color: var(--muted); }
+  .cite { margin: 0; font-size: var(--text-xs); line-height: 1.4; color: var(--muted); user-select: text; overflow-wrap: anywhere; }
+  .cite b { font-weight: var(--weight-semibold); }
   .version.warn { color: var(--rose-ink); font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
   .link { align-self: flex-start; padding: 0; border: 0; background: none; font: inherit; font-size: var(--text-xs);
     color: var(--muted); text-decoration: underline; cursor: pointer; }

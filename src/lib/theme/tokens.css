@@ -55,15 +55,15 @@
   --control-height: 44px;   /* buttons and inputs (44px = comfortable click target) */
 
   /* ---- Neutral colours: LIGHT ---- */
-  --bg: #f6f7f9;          /* page background */
-  --sidebar: #ffffff;     /* sidebar background */
-  --surface: #ffffff;     /* cards */
-  --soft: #f1f3f7;        /* inputs, pill tracks, subtle fills */
+  --bg: #e9ecf1;          /* page background */
+  --sidebar: #f0f2f6;     /* sidebar background */
+  --surface: #f8f9fb;     /* cards */
+  --soft: #e3e7ee;        /* inputs, pill tracks, subtle fills */
   --ink: #1c2230;         /* main text */
   --muted: #586172;       /* secondary text */
-  --line: #e6e9ef;        /* borders */
+  --line: #d3d8e1;        /* borders */
   --switch-off: #c9cfda;  /* theme switch track when off */
-  --raised: #ffffff;      /* selected pill */
+  --raised: #f8f9fb;      /* selected pill */
   --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.08);
 
   /* ---- Step pastels: LIGHT ---- */
@@ -79,7 +79,7 @@
   /* ---- Spectrogram ---- */
   --spec-bg: #fbf6f8;
   --spec-noise: #b9c0cc;
-  --spec-quiet: #ffffff;   /* silence in the app-drawn spectrogram (loud sounds use the step's pastel) */
+  --spec-quiet: #f4f5f8;   /* silence in the app-drawn spectrogram (loud sounds use the step's pastel) */
 
   color-scheme: light;
 }

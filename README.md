@@ -1,47 +1,73 @@
-# pamline Desktop
+# pamline Desktop <a href="https://pradeeshwarrj.github.io/pamline-desktop/"><img src="static/logo.png" alt="pamline Desktop website" align="right" height="139"/></a>
 
-**Website:** <https://pradeeshwarrj.github.io/pamline-desktop/> (the files are in `site/`)
+<!-- badges: start -->
 
-A desktop app (Windows, macOS, Linux) for the
-[pamline](https://github.com/pradeeshwarrj/pamline) passive acoustic
-monitoring workflow: from raw recordings to detections, validation, occupancy
-histories and reports, without writing code.
+[![Release](https://img.shields.io/github/v/release/pradeeshwarrj/pamline-desktop?display_name=tag&sort=semver)](https://github.com/pradeeshwarrj/pamline-desktop/releases)
+[![tests](https://github.com/pradeeshwarrj/pamline-desktop/actions/workflows/tests.yml/badge.svg)](https://github.com/pradeeshwarrj/pamline-desktop/actions/workflows/tests.yml)
+[![runtime-check](https://github.com/pradeeshwarrj/pamline-desktop/actions/workflows/runtime-check.yml/badge.svg)](https://github.com/pradeeshwarrj/pamline-desktop/actions/workflows/runtime-check.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+<!-- badges: end -->
+
+**Passive acoustic monitoring, from raw recordings to results, without writing code**
+
+pamline Desktop is a desktop app (Windows, macOS, Linux) for the
+[pamline](https://github.com/pradeeshwarrj/pamline) R package. It takes you from
+raw field recordings to data ready for ecological analysis, with clicks instead
+of code. Website: <https://pradeeshwarrj.github.io/pamline-desktop/>.
+
+`Workflow A (Species Detection & Occupancy)`: standardize and check the
+recordings, run BirdNET, clean and merge detections, validate a sample by ear and
+eye, calibrate a threshold per species, build detection histories, summarize
+activity and richness, and write reports and data packages.
+
+`Workflow B (Soundscape Analysis)`: compute the acoustic indices (ACI, ADI, AEve,
+Bio, H, M, NDSI), with 24-hour diel profiles, day and night box plots and an HTML
+report.
+
+**Version 1.0.0** is the first stable release. It matches pamline 1.0.0, also the
+first stable release. See [CHANGELOG.md](CHANGELOG.md) for what is new, and
+[How to cite](#citing-pamline-desktop-pamline-and-birdnet) if you use it in your
+work.
 
 The interface is built with Tauri (Rust) and SvelteKit. The analysis is done by
 the pamline R package, which comes inside the installer together with R, Python,
 BirdNET, ffmpeg and pandoc, so users install nothing else.
 
-**Status:** version 0.1.1, in testing. Windows and macOS installers have been
-tried by hand; all four systems are built and checked on GitHub.
+## Features
 
-## What it does
+- **One installer** for Windows, macOS and Linux; R, Python, BirdNET, ffmpeg and
+  pandoc are inside
+- **Project settings that are ready**: a new project starts with pamline's default
+  `config.yml`; change every setting in the app (comments in the file are kept)
+- **Standardization, scan and quality checks** of thousands of recordings, with a
+  deployment sheet check that reports problems and can write a corrected copy
+- **Batch BirdNET detection** with progress, stop and resume; BirdNET's global
+  model, BirdNET+ V3.0 (preview) or your own classifier
+- **Interactive validation** with the spectrogram (colour schemes, time and
+  frequency zoom) and precision by species and confidence
+- **Threshold calibration** from your validation verdicts, one score per species
+- **Occupancy detection histories** and input for occupancy models
+- **Activity, richness and diversity**: activity patterns, a date-by-hour heatmap,
+  species accumulation and Chao2
+- **Soundscape indices** in R or, faster, in Python (maad), with diel profiles and
+  box plots
+- **Reports** in HTML and Excel, and **export** as a pamDP data package or Darwin
+  Core (including an archive for GBIF)
+- **Built for long runs**: progress is saved after every batch, and the computer
+  stays awake while a job runs
+- **Everything stays on your computer**: nothing is uploaded
 
-| Step | What happens |
-|---|---|
-| **Project** | Open a project folder, start a new one with default settings, or try the example project. Choose the recordings folder, deployment sheet and BirdNET model; edit every setting (the less common ones, such as species filters, BirdNET speed, the deployment sheet format and validation sampling, are under **More settings**). |
-| **Standardize** | Optional first pass over raw recordings: one tidy, consistently named set of FLAC or WAV files, with memos, non-audio and corrupt files set aside. Raw files are never changed. |
-| **Scan** | Reads every recording, checks quality (unreadable, truncated, duplicates, gaps) and matches it to the deployment sheet. |
-| **Filter** | High-pass filter against wind and traffic noise, with progress, stop and continue. |
-| **Detect** | Runs BirdNET (your own classifier, or BirdNET's global model) on all recordings. Progress is saved after every batch, so a stopped run continues where it stopped. |
-| **Process** | Cleans the detections: merges overlaps, applies confidence, species and date rules. |
-| **Validate** | Draws events for review (stratified, random or rare species), shows the clip and its spectrogram, and calculates precision by species and confidence. |
-| **Occupancy** | Builds a detection history per species and the input for occupancy models. |
-| **Report** | Writes an HTML report and an Excel workbook. |
+## Prerequisites
 
-The sidebar has a **Workflow** toggle. **A** is the detection workflow above. **B** is the soundscape workflow, which skips BirdNET:
+| What | Needed | Notes |
+|---|---|---|
+| Operating system | Windows 10 or later, macOS (Apple Silicon or Intel), or Linux | 64-bit |
+| Disk space | about 6 GB free | the analysis engine takes 4 to 4.5 GB once unpacked |
+| Internet | optional | only to download BirdNET's own model (about 73 MB); everything else works offline |
+| R, Python, ffmpeg | nothing to install | they are inside the installer |
 
-| Step (workflow B) | What happens |
-|---|---|
-| **Project** | As above, plus the soundscape settings: window length, high-pass, day hours, which indices to compute (ACI, ADI, AEve, Bio, M, NDSI), batch size and CPU workers. Only the settings of the chosen workflow are shown. |
-| **Soundscape** | Computes the chosen acoustic indices per recording in batches, with progress, Stop and continue. Shows the mean per site and day/night. Results made with other settings are moved to an `old_*` folder, not mixed in. |
-| **Visualize** | Makes 24-hour diel plots, Day/Night comparisons and an HTML report; works on the recordings analysed so far. |
-
-Everything stays on your computer. Nothing is uploaded; the only thing that
-needs internet is the optional download of BirdNET's own model.
-
-## For users
-
-### Install
+## Installation
 
 Download the installer for your system from the
 [Releases](https://github.com/pradeeshwarrj/pamline-desktop/releases) page.
@@ -53,11 +79,8 @@ Download the installer for your system from the
 | macOS, Intel | `pamline_<version>_x64.dmg` | about 0.9 GB |
 | Linux | `.AppImage` (any distribution) or `.deb` (Ubuntu, Debian) | about 1.3 GB |
 
-You need about **6 GB of free disk space**: the analysis engine takes 4–4.5 GB
-once unpacked.
-
 **The first start sets up the analysis engine.** pamline shows a "Setting up
-pamline" screen for 1–5 minutes while it unpacks R, Python, BirdNET and ffmpeg
+pamline" screen for 1 to 5 minutes while it unpacks R, Python, BirdNET and ffmpeg
 into your user folder. This happens once (and again only after an update that
 changes the engine). No internet is needed.
 
@@ -71,17 +94,34 @@ The installers are not yet signed, so your system will warn you:
   ```
 - **Linux AppImage:** make it executable (`chmod +x pamline_*.AppImage`) and run it.
 
-### Your first project
+## Try it without any data
 
-1. Open pamline and, on the **Project** step, either:
-   - choose a folder and press **Open**. If the folder has no settings yet,
-     press **Start with the default settings**; or
-   - press **Try with example data** to get a small ready-made project in your
-     Documents folder (six short tones with sample detections). Scan, Process,
-     Validate, Occupancy and Report work on it; Detect needs a model.
-2. Set the **recordings folder**, the **deployment sheet** and the **BirdNET
-   model** on the same screen, then press **Save to config.yml**.
-3. Work down the steps in the sidebar.
+On the **Project** step press **Try with example data**. pamline builds a small
+ready-made project in your Documents folder: six short tones, a deployment sheet,
+a settings file and a small detections file. You can see how the steps work
+before using your own recordings. Scan, Process, Validate, Calibrate, Occupancy,
+Activity, Report and Export work on it; Detect needs a model.
+
+## Quick Start
+
+### 1. Open or start a project
+
+On the **Project** step, either choose a folder and press **Open** (if it has no
+settings yet, press **Start with the default settings**), or use the example
+project above.
+
+### 2. Set the recordings folder, deployment sheet and model
+
+On the same screen set the **recordings folder**, the **deployment sheet** and the
+**BirdNET model**, then press **Save to config.yml**. The less common settings
+(file name pattern, species filters, BirdNET speed, validation sampling, export
+defaults and more) are under **More settings**.
+
+### 3. Work down the steps
+
+Follow the steps in the sidebar. Each step reads the results of the one before and
+saves its own, so you can stop at any point and carry on later. The **Workflow**
+toggle in the sidebar switches between A (detection) and B (soundscape).
 
 ### The settings file
 
@@ -95,7 +135,31 @@ a file you choose and the app uses that file from then on, and **Open another
 settings file…** opens one. A settings file outside the project's `config` folder
 records the project folder, so the paths inside still work.
 
-### BirdNET models
+## Pipeline steps
+
+| Workflow | Step | pamline function | What it does |
+|---|---|---|---|
+| Both | **Project** | `pam_config_read()` | Open a project folder, start a new one with default settings, or try the example project; edit every setting |
+| Both | **Standardize** | `pam_standardize()` | Optional first pass over raw recordings: one tidy, consistently named set of FLAC or WAV files, with memos, non-audio and corrupt files set aside; raw files are never changed |
+| Both | **Scan** | `pam_check_deployment_sheet()`, `pam_scan_audio()` | Checks the deployment sheet (with a suggested file name pattern and a corrected copy), then reads every recording, checks quality (unreadable, truncated, duplicates, gaps) and matches it to the deployment sheet |
+| Both | **Filter** | `pam_filter_audio()` | High-pass filter against wind and traffic noise, with progress, stop and continue |
+| A | **Detect** | `pam_detect()` | Runs BirdNET on all recordings in parallel batches; progress is saved after every batch, so a stopped run continues where it stopped |
+| A | **Process** | `pam_process_detections()` | Cleans the detections: merges overlaps, applies confidence, species and date rules |
+| A | **Validate** | `pam_validation_draw()`, `pam_validation_export()`, `pam_validation_metrics()` | Draws events for review (stratified, random or rare species), shows the clip and its spectrogram, and calculates precision by species and confidence |
+| A | **Calibrate** | `pam_calibrate()` | Uses your verdicts to find, for each species, the BirdNET score above which a detection is correct with the chance you choose, and lets Process use those thresholds |
+| A | **Occupancy** | `pam_build_occupancy()` | Builds a detection history per species and the input for occupancy models |
+| A | **Activity** | `pam_activity()`, `pam_activity_grid()`, `pam_richness()` | Activity patterns by hour, day, week or month, a date-by-hour heatmap and species richness (accumulation with the Chao2 estimate, richness per site), with pictures and tables |
+| A | **Report** | `pam_report()` | Writes an HTML report and an Excel workbook |
+| A | **Export** | `pam_export_pamdp()`, `pam_export_darwincore()` | Writes the results as a pamDP data package or as Darwin Core (a table, or a full archive for GBIF), with title, license and the people behind the dataset |
+| B | **Soundscape** | `pam_soundscape_run()` | Computes the chosen acoustic indices per recording in batches, in R or in Python (maad), with progress, stop and continue; results made with other settings are moved to an `old_*` folder, not mixed in |
+| B | **Visualize** | `pam_soundscape_run_vis()` | Makes 24-hour diel plots, day and night comparisons (box-and-whisker plots) and an HTML report; works on the recordings analysed so far |
+
+> **Note:** In workflow B the Project step also has the soundscape settings:
+> window length, high-pass, day hours, which indices to compute, the engine (R or
+> maad), batch size and CPU workers. Only the settings of the chosen workflow are
+> shown.
+
+## BirdNET models
 
 On the **Project** step, under **BirdNET model**, choose:
 
@@ -103,14 +167,18 @@ On the **Project** step, under **BirdNET model**, choose:
   worldwide. **Download the model** fetches it once (about 73 MB, from
   [zenodo.org](https://zenodo.org/records/15050749)); it is then shared by all
   your projects, and you can pick the language of the species names.
+- **BirdNET+ V3.0 (preview):** the developer preview of BirdNET's next model
+  (global, about 11,000 species). You pick a precision, the download shows a
+  progress bar and resumes if the connection drops, and the file is checked
+  against pamline's checksum. It runs as a custom classifier.
 - **My own classifier:** a `.tflite` classifier trained with BirdNET-Analyzer,
   with its `_Labels.txt` beside it.
 
 BirdNET's models are free for research and other non-commercial use
-(CC BY-NC-SA 4.0). Please cite Kahl et al. (2021), *BirdNET: A deep learning
-solution for avian diversity monitoring*, Ecological Informatics 61, 101236.
+(CC BY-NC-SA 4.0). Please cite Kahl et al. (2021), see
+[Citing](#citing-pamline-desktop-pamline-and-birdnet).
 
-### Long runs
+## Long runs and resumability
 
 - While Detect, Filter, Standardize, Scan, Soundscape, Process, Report or a model download
   run, the computer is kept from going to sleep on its own. Closing the lid or
@@ -118,7 +186,7 @@ solution for avian diversity monitoring*, Ecological Informatics 61, 101236.
 - Closing the window during a run asks first. Stopping is safe: the run
   continues where it stopped on the next **Start**.
 
-### Where things are stored
+## Where things are stored
 
 | What | Windows | macOS | Linux |
 |---|---|---|---|
@@ -129,7 +197,7 @@ solution for avian diversity monitoring*, Ecological Informatics 61, 101236.
 Uninstalling the app does not remove the analysis engine; delete the `runtime`
 folder above to get the space back.
 
-### When something goes wrong
+## When something goes wrong
 
 Press **Save diagnostics** at the bottom of the sidebar. It writes one text
 file with versions, system information, your settings file and the end of
@@ -212,6 +280,7 @@ src-tauri/       Rust (jobs, first-launch setup, runtime lookup) and app setting
 
 | Workflow | What it checks or does |
 |---|---|
+| `tests` | Types for the interface, the Rust tests and the R bridge tests, on every push. |
 | `runtime-check` | Builds the analysis engine on Windows, both Macs and Linux and runs its smoke test. |
 | `runtime-pack` | Packs the engine as the installer will, unpacks it somewhere else and runs the smoke test from there. |
 | `app engine checks` (`model-check.yml`) | Downloads BirdNET's own model and runs a detection with it; runs the example project, Scan, Process and the diagnostics file through the app's engine. |
@@ -225,16 +294,42 @@ workflow files in `.github/workflows/`.
 1. Set the version in `package.json`, `src-tauri/Cargo.toml` and
    `src-tauri/tauri.conf.json`, and add the changes to
    [CHANGELOG.md](CHANGELOG.md).
-2. Run the **release** workflow (or push a tag such as `v0.1.0`). It takes
+2. Run the **release** workflow (or push a tag such as `v1.0.0`). It takes
    30-60 minutes.
 3. Try the installers from the draft release, then press **Publish release**.
 
 The engine inside the installer is described in
 [`runtime/README.md`](runtime/README.md).
 
-## Licenses and credits
+## Citing pamline Desktop, pamline and BirdNET
 
-- pamline Desktop: MIT (see `LICENSE`).
+The analysis is done by the pamline R package, so please cite **pamline** when
+you use pamline Desktop in your work (this is the same text that
+`citation("pamline")` prints in R):
+
+> Pradeeshwar, R. J. and Babu, S. (2026). *pamline: End-to-End
+> Passive Acoustic Monitoring Workflow*. R package version 1.0.0.
+> <https://pradeeshwarrj.github.io/pamline/>
+
+If you ran the BirdNET detection step, please also cite BirdNET:
+
+> Kahl, S., Wood, C. M., Eibl, M. and Klinck, H. (2021). BirdNET: A deep
+> learning solution for avian diversity monitoring. *Ecological Informatics*,
+> 61, 101236. <https://doi.org/10.1016/j.ecoinf.2021.101236>
+
+To cite the app itself, use the "Cite this repository" button on GitHub (it reads
+[`CITATION.cff`](CITATION.cff)), or:
+
+> Pradeeshwar, R. J. and Babu, S. (2026). *pamline Desktop* (version 1.0.0)
+> [Computer software]. <https://github.com/pradeeshwarrj/pamline-desktop>
+
+In your methods, please also name the versions you used (**Save diagnostics**
+writes all versions to one file).
+
+## License
+
+pamline Desktop is released under the MIT license (see [`LICENSE`](LICENSE)).
+
 - pamline, the R package: MIT.
 - BirdNET models: CC BY-NC-SA 4.0 (non-commercial); downloaded by the user, not
   shipped in the installer.
@@ -251,11 +346,10 @@ unsigned.
 - **Where installers come from:** only from the automated build in this
   repository (`.github/workflows/release.yml`), built from the source here.
   Nothing is signed from a personal computer.
-- **Team roles:** Pradeeshwar Rajagopal James
+- **Team roles:** Pradeeshwar R. J.
   ([pradeeshwarrj](https://github.com/pradeeshwarrj)) is the author, reviewer and
   approver. Every signing request is approved by hand.
 - **Privacy:** the app does not send your recordings, results or any usage data
   anywhere. The only network use is the optional download of BirdNET's model from
   zenodo.org, and nothing about you is sent with it.
-- **Uninstall:** use Windows Settings → Apps; see the release notes for what an
-  uninstall removes.
+

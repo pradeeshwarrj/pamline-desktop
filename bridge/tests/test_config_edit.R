@@ -168,5 +168,35 @@ if (!is.na(tpl_path) && file.exists(tpl_path)) {
   ok(length(r$recall$hours) == 0 && identical(r$report$formats, "html"), "template: empty list and one-item list")
   ok(identical(names(r), names(parse(tl))), "template: sections kept")
   ok(sum(grepl("^[[:space:]]*#", o)) == sum(grepl("^[[:space:]]*#", tl)), "template: every comment line kept")
+
+  # the settings added for the file name pattern, the quality checks, calibration and the batch sizes
+  tamin <- "^(?<grid>[A-Za-z]{5}\\d{3})_(?<date>\\d{8})_(?<time>\\d{6})(_chunk\\d+)?\\.(flac|wav)$"
+  more <- list(
+    list(section = "filenames", key = "pattern", value = tamin),
+    list(section = "deployments", key = "strict_check", value = TRUE),
+    list(section = "calibration", key = "target_precision", value = 0.95),
+    list(section = "calibration", key = "min_judged", value = 40L),
+    list(section = "calibration", key = "score_scale", value = "raw"),
+    list(section = "qc", key = "gap_tolerance_s", value = 300),
+    list(section = "qc", key = "header_chunk_size", value = 2000L),
+    list(section = "birdnet", key = "chunk_size", value = 50L),
+    list(section = "filter", key = "chunk_size", value = 100L),
+    list(section = "filter", key = "duration_tolerance_s", value = 1.5))
+  o2 <- pd_yaml_apply(tl, more)
+  r2 <- parse(o2)
+  ok(identical(r2$filenames$pattern, tamin), "a file name pattern with backslashes and groups survives a round trip")
+  ok(isTRUE(r2$deployments$strict_check) && identical(r2$calibration$min_judged, 40L) && identical(r2$calibration$score_scale, "raw"), "strict check and calibration settings are written")
+  ok(isTRUE(all.equal(r2$calibration$target_precision, 0.95)) && identical(r2$qc$gap_tolerance_s, 300L), "numbers keep their values")
+  ok(identical(r2$qc$header_chunk_size, 2000L) && identical(r2$birdnet$chunk_size, 50L) && identical(r2$filter$chunk_size, 100L) && isTRUE(all.equal(r2$filter$duration_tolerance_s, 1.5)), "batch sizes and the filter tolerance are written")
+  ok(sum(grepl("^[[:space:]]*#", o2)) == sum(grepl("^[[:space:]]*#", tl)), "the added settings leave every comment line in place")
 } else cat("skip template test (pass the path of pamline's config_template.yml)\n")
+
+# the file name pattern check
+default_pattern <- "^(?<grid>G\\d{4})_(?<date>\\d{8})_(?<time>\\d{6})(_chunk\\d+)?\\.(flac|wav)$"
+ok(is.null(pd_pattern_problem(default_pattern)), "the default pattern is accepted")
+ok(is.null(pd_pattern_problem("^(?<grid>[A-Za-z0-9-]+)_(?<date>\\d{8})_(?<time>\\d{6})\\.wav$")), "another valid pattern is accepted")
+ok(grepl("empty", pd_pattern_problem("")) && grepl("empty", pd_pattern_problem(NULL)) && grepl("empty", pd_pattern_problem("   ")), "an empty pattern is refused")
+ok(grepl("not a valid regular expression", pd_pattern_problem("^(?<grid>G\\d{4}")), "a pattern that does not compile is refused")
+msg <- pd_pattern_problem("^(?<grid>G\\d{4})_\\d{8}\\.wav$")
+ok(grepl("date", msg) && grepl("time", msg) && !grepl("grid,", msg), "a pattern without the date and time groups says which are missing")
 cat("all config editor tests passed\n")

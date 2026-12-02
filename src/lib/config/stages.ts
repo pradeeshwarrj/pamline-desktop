@@ -36,7 +36,8 @@ export const stages: Stage[] = [
   { id: 'calibrate', path: '/calibrate', palette: 'aqua', workflows: ['A'] },
   { id: 'occupancy', path: '/occupancy', palette: 'butter', workflows: ['A'] },
   { id: 'activity',  path: '/activity',  palette: 'lavender', workflows: ['A'] },
-  { id: 'report',    path: '/report',    palette: 'sage', workflows: ['A'] }
+  { id: 'report',    path: '/report',    palette: 'sage', workflows: ['A'] },
+  { id: 'export',    path: '/export',    palette: 'mint', workflows: ['A'] }
 ];
 
 export const workflowStages = (w: Workflow): Stage[] => stages.filter((s) => s.workflows.includes(w));

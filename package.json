@@ -1,6 +1,6 @@
 {
   "name": "pamline-desktop",
-  "version": "0.3.0",
+  "version": "1.0.0",
   "description": "Desktop app for the pamline R package for passive acoustic monitoring workflow",
   "type": "module",
   "scripts": {

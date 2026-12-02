@@ -11,6 +11,24 @@
 # Pure functions (no pamline calls) so they can be tested alone.
 # ---------------------------------------------------------------------
 
+#' Why a file name pattern cannot be used, or NULL when it can. It must be a regular expression that
+#' compiles and has the groups grid, date and time, which is what pamline reads from every file name.
+pd_pattern_problem <- function(pattern) {
+  if (is.null(pattern) || length(pattern) != 1 || is.na(pattern) || !nzchar(trimws(pattern))) {
+    return("The file name pattern is empty.")
+  }
+  rx <- tryCatch(regexpr(pattern, "", perl = TRUE), error = function(e) e, warning = function(w) w)
+  if (inherits(rx, "condition")) {
+    return(paste("The file name pattern is not a valid regular expression:", conditionMessage(rx)))
+  }
+  missing <- setdiff(c("grid", "date", "time"), attr(rx, "capture.names"))
+  if (length(missing)) {
+    return(sprintf("The file name pattern needs the groups (?<grid>...), (?<date>...) and (?<time>...); missing: %s.",
+                   paste(missing, collapse = ", ")))
+  }
+  NULL
+}
+
 #' Format an R value as a YAML value on one line.
 pd_yaml_value <- function(value) {
   if (is.null(value) || (length(value) == 1 && is.na(value))) return("null")

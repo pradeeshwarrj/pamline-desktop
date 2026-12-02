@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>pamline Desktop - passive acoustic monitoring, from recordings to occupancy</title>
-  <meta name="description" content="A free desktop app for Windows, macOS and Linux that takes passive acoustic monitoring recordings through BirdNET detection, validation, occupancy histories and reports. One installer, nothing else to install." />
+  <meta name="description" content="A free desktop app for Windows, macOS and Linux that takes passive acoustic monitoring recordings through BirdNET detection, validation, calibration, occupancy histories, activity summaries, reports and data packages. One installer, nothing else to install." />
   <meta property="og:title" content="pamline Desktop" />
   <meta property="og:description" content="Passive acoustic monitoring, from recordings to occupancy, in one app." />
   <meta property="og:image" content="https://pradeeshwarrj.github.io/pamline-desktop/img/validate-light.webp" />
@@ -21,6 +21,7 @@
       <a href="#screens">Screens</a>
       <a href="#download" class="keep">Download</a>
       <a href="#help">Help</a>
+      <a href="#cite">Cite</a>
       <a href="https://github.com/pradeeshwarrj/pamline-desktop" class="keep">GitHub</a>
     </nav>
     <button id="theme" class="icon-btn" aria-label="Switch to dark mode">☾</button>
@@ -42,7 +43,7 @@
         <a class="btn" id="hero-download" href="#download">Download</a>
         <a class="btn ghost" href="https://github.com/pradeeshwarrj/pamline-desktop">View on GitHub</a>
       </div>
-      <p class="fine"><span data-version>Version 0.1.0, in testing</span> · everything stays on your computer</p>
+      <p class="fine"><span data-version>Version 1.0.0, stable</span> · everything stays on your computer</p>
 
       <div class="shot">
         <img class="light-only" src="img/validate-light.webp" width="1600" height="1000" alt="The Validate step: a spectrogram of a bird call with Correct, Wrong species and Not sure buttons." />
@@ -54,7 +55,7 @@
   <!-- ===== Steps ===== -->
   <section id="steps">
     <div class="wrap">
-      <h2>Nine steps, one project folder</h2>
+      <h2>Twelve steps, one project folder</h2>
       <p class="sub">
         Each step reads the results of the one before and saves its own, so you can stop at any point
         and carry on later. The analysis is done by the
@@ -68,8 +69,11 @@
         <div class="card step lavender"><div class="n">Step 5</div><h3>Detect</h3><p>Run BirdNET, your own classifier or its global model, on all recordings. A stopped run continues where it stopped.</p></div>
         <div class="card step peach"><div class="n">Step 6</div><h3>Process</h3><p>Clean the detections: merge overlaps and apply confidence, species and date rules.</p></div>
         <div class="card step rose"><div class="n">Step 7</div><h3>Validate</h3><p>Review a sample of detections by ear and eye, then see precision by species and confidence.</p></div>
-        <div class="card step butter"><div class="n">Step 8</div><h3>Occupancy</h3><p>Build one detection history per species, ready for unmarked, spOccupancy or ubms.</p></div>
-        <div class="card step sage"><div class="n">Step 9</div><h3>Report</h3><p>Write an HTML report and an Excel workbook you can share.</p></div>
+        <div class="card step sky"><div class="n">Step 8</div><h3>Calibrate</h3><p>Find, for each species, the BirdNET score above which a detection is correct with the chance you choose.</p></div>
+        <div class="card step butter"><div class="n">Step 9</div><h3>Occupancy</h3><p>Build one detection history per species, ready for unmarked, spOccupancy or ubms.</p></div>
+        <div class="card step aqua"><div class="n">Step 10</div><h3>Activity</h3><p>See when each species is active, a date-by-hour heatmap and species richness, as pictures and tables.</p></div>
+        <div class="card step sage"><div class="n">Step 11</div><h3>Report</h3><p>Write an HTML report and an Excel workbook you can share.</p></div>
+        <div class="card step mint"><div class="n">Step 12</div><h3>Export</h3><p>Write your results as a pamDP data package or as Darwin Core, including an archive ready for GBIF.</p></div>
       </div>
     </div>
   </section>
@@ -167,6 +171,26 @@
     </div>
   </section>
 
+  <!-- ===== Cite ===== -->
+  <section id="cite">
+    <div class="wrap">
+      <h2>How to cite</h2>
+      <p class="sub">The analysis is done by the pamline R package, so please cite pamline when you use this app in your work. This is the same text that <code>citation("pamline")</code> prints in R.</p>
+      <div class="card">
+        <h3>pamline (R package, version 1.0.0)</h3>
+        <p>Pradeeshwar, R. J. and Babu, S. (2026). <em>pamline: End-to-End Passive Acoustic Monitoring Workflow</em>. R package version 1.0.0. <a href="https://pradeeshwarrj.github.io/pamline/">https://pradeeshwarrj.github.io/pamline/</a></p>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <h3>BirdNET (if you ran the detection step)</h3>
+        <p>Kahl, S., Wood, C. M., Eibl, M. and Klinck, H. (2021). BirdNET: A deep learning solution for avian diversity monitoring. <em>Ecological Informatics</em>, 61, 101236. <a href="https://doi.org/10.1016/j.ecoinf.2021.101236">https://doi.org/10.1016/j.ecoinf.2021.101236</a></p>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <h3>pamline Desktop (the app, version 1.0.0)</h3>
+        <p>Pradeeshwar, R. J. and Babu, S. (2026). <em>pamline Desktop</em> (version 1.0.0) [Computer software]. <a href="https://github.com/pradeeshwarrj/pamline-desktop">https://github.com/pradeeshwarrj/pamline-desktop</a>. GitHub also offers "Cite this repository" on that page.</p>
+      </div>
+    </div>
+  </section>
+
   <!-- ===== Help ===== -->
   <section id="help">
     <div class="wrap">
@@ -212,6 +236,7 @@
       <p><a href="https://github.com/pradeeshwarrj/pamline-desktop">Source on GitHub</a></p>
       <p><a href="https://github.com/pradeeshwarrj/pamline-desktop/releases">All releases</a></p>
       <p><a href="https://github.com/pradeeshwarrj/pamline-desktop/issues">Report a problem</a></p>
+      <p><a href="#cite">How to cite</a></p>
     </div>
   </div>
 </footer>

@@ -1,0 +1,52 @@
+cff-version: 1.2.0
+message: "If you use pamline Desktop in your work, please cite it, and the pamline R package that does the analysis, using the entries below."
+title: "pamline Desktop"
+type: software
+version: 1.0.0
+license: MIT
+repository-code: "https://github.com/pradeeshwarrj/pamline-desktop"
+url: "https://pradeeshwarrj.github.io/pamline-desktop/"
+abstract: "A desktop app (Windows, macOS, Linux) for the pamline passive acoustic monitoring workflow: from raw recordings to detections, validation, calibration, occupancy histories, activity and richness summaries, reports and data packages, without writing code."
+authors:
+  - given-names: "Rajagopal James"
+    family-names: "Pradeeshwar"
+    orcid: "https://orcid.org/0000-0003-1246-442X"
+  - given-names: "Santhanakrishnan" 
+    family-names: "Babu"
+    orcid: "https://orcid.org/0000-0003-4112-6331"
+keywords:
+  - passive acoustic monitoring
+  - bioacoustics
+  - BirdNET
+  - occupancy
+  - soundscape
+references:
+  - type: software
+    title: "pamline: End-to-End Passive Acoustic Monitoring Workflow"
+    version: 1.0.0
+    year: 2026
+    url: "https://pradeeshwarrj.github.io/pamline/"
+    repository-code: "https://github.com/pradeeshwarrj/pamline"
+    authors:
+      - given-names: "Rajagopal James"
+        family-names: "Pradeeshwar"
+        orcid: "https://orcid.org/0000-0003-1246-442X"
+      - given-names: "Santhanakrishnan"
+        family-names: "Babu"
+        orcid: "https://orcid.org/0000-0003-4112-6331"
+  - type: article
+    title: "BirdNET: A deep learning solution for avian diversity monitoring"
+    journal: "Ecological Informatics"
+    volume: 61
+    pages: 101236
+    year: 2021
+    doi: "10.1016/j.ecoinf.2021.101236"
+    authors:
+      - given-names: "Stefan"
+        family-names: "Kahl"
+      - given-names: "Connor M."
+        family-names: "Wood"
+      - given-names: "Maximilian"
+        family-names: "Eibl"
+      - given-names: "Holger"
+        family-names: "Klinck"

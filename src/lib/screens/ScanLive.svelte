@@ -12,6 +12,7 @@
   import { filterJob } from '$lib/backend/filter.svelte';
   import { stdJob } from '$lib/backend/standardize.svelte';
   import { scan, loadScan, runScan, depcheck, checkDeployments } from '$lib/backend/scan.svelte';
+  import { saveChanges } from '$lib/backend/settings.svelte';
   import { t } from '$lib/i18n';
 
   onMount(() => {
@@ -37,6 +38,45 @@
       ? ([['ALL', dc.issues.length], ['ERROR', dc.n_error], ['WARN', dc.n_warn], ['INFO', dc.n_info]] as const).filter(([k, n]) => k === 'ALL' || n > 0)
       : []
   );
+
+  // ---- settings of this step, saved straight away (no Project save bar here) ----
+  const setting = (section: string, key: string) => project.facts?.settings.find((x) => x.section === section && x.key === key)?.value;
+  let gap = $state<number | ''>('');
+  let headerChunk = $state<number | ''>('');
+  let seededQc = '';
+  $effect(() => {
+    if (!project.facts || seededQc === project.folder) return;
+    seededQc = project.folder;
+    gap = Number(setting('qc', 'gap_tolerance_s') ?? 120);
+    headerChunk = Number(setting('qc', 'header_chunk_size') ?? 5000);
+  });
+  // an emptied number box is null (not ''), and Number(null) is 0, so check that something was typed
+  const filled = (v: unknown) => v !== '' && v != null && Number.isFinite(Number(v));
+  const qcValid = $derived(filled(gap) && Number(gap) >= 0 && filled(headerChunk) && Number(headerChunk) >= 1);
+  const qcChanged = $derived(
+    qcValid && (Number(gap) !== Number(setting('qc', 'gap_tolerance_s') ?? 120) || Number(headerChunk) !== Number(setting('qc', 'header_chunk_size') ?? 5000))
+  );
+  let settingsMessage = $state('');
+  let settingsOk = $state('');
+  async function saveQc() {
+    settingsOk = '';
+    settingsMessage = await saveChanges([
+      { section: 'qc', key: 'gap_tolerance_s', value: Number(gap) },
+      { section: 'qc', key: 'header_chunk_size', value: Math.round(Number(headerChunk)) }
+    ]);
+    if (!settingsMessage) settingsOk = t('scan.qcSaved');
+  }
+
+  // the pattern the deployment check suggests, saved as the project's file name pattern
+  const currentPattern = $derived(String(setting('filenames', 'pattern') ?? ''));
+  async function usePattern(pattern: string) {
+    settingsOk = '';
+    settingsMessage = await saveChanges([{ section: 'filenames', key: 'pattern', value: pattern }]);
+    if (!settingsMessage) {
+      settingsOk = t('scan.patternSaved');
+      await checkDeployments(project.folder, false);
+    }
+  }
 
   async function start() {
     await runScan(project.folder, force);
@@ -93,7 +133,16 @@
     {#if dc}
       <p class="muted">{dc.ok ? t('scan.sheetOk') : t('scan.sheetNotOk')} · {t('scan.sheetCounts', { e: dc.n_error, w: dc.n_warn, i: dc.n_info })}</p>
       {#if dc.fixed?.length}<p class="muted">{t('scan.sheetFixed', { files: dc.fixed.join(', ') })}</p>{/if}
-      {#if dc.suggested_pattern}<p class="muted">{t('scan.sheetPattern')} <code>{dc.suggested_pattern}</code></p>{/if}
+      {#if dc.suggested_pattern}
+        <p class="muted">{t('scan.sheetPattern')} <code>{dc.suggested_pattern}</code></p>
+        {#if dc.suggested_pattern !== currentPattern}
+          <div class="actions">
+            <Button size="sm" onclick={() => usePattern(dc.suggested_pattern ?? '')} disabled={checking || scanning || busy}>{t('scan.usePattern')}</Button>
+          </div>
+        {/if}
+      {/if}
+      {#if settingsOk}<p class="muted">{settingsOk}</p>{/if}
+      {#if settingsMessage}<p class="problem">{settingsMessage}</p>{/if}
       {#if dc.issues.length}
         <div class="filters" role="group" aria-label={t('scan.sheetFilter')}>
           {#each filters as [key, n] (key)}
@@ -130,6 +179,25 @@
         </div>
       {/if}
     {/if}
+  </Card>
+
+  <Card title={t('scan.qcTitle')} hint={t('scan.qcHint')}>
+    <div class="pair">
+      <div>
+        <label class="sub" for="q-gap">{t('scan.qcGap')}</label>
+        <input id="q-gap" class="input" type="number" min="0" step="10" bind:value={gap} />
+      </div>
+      <div>
+        <label class="sub" for="q-chunk">{t('scan.qcChunk')}</label>
+        <input id="q-chunk" class="input" type="number" min="1" step="500" bind:value={headerChunk} />
+      </div>
+    </div>
+    <p class="muted">{t('scan.qcShort')}</p>
+    <div class="actions">
+      <Button onclick={saveQc} disabled={!qcChanged || scanning || busy}>{t('scan.qcSave')}</Button>
+      {#if !qcValid}<span class="problem">{t('scan.qcInvalid')}</span>{/if}
+      {#if settingsOk && !dc}<span class="muted">{settingsOk}</span>{/if}
+    </div>
   </Card>
 
   {#if s?.available}
@@ -190,6 +258,8 @@
 <style>
   .muted { margin: 0; font-size: var(--text-sm); color: var(--muted); }
   .problem { margin: 0; color: var(--rose-ink); font-weight: var(--weight-semibold); font-size: var(--text-sm); }
+  .sub { font-size: var(--text-sm); color: var(--muted); }
+  .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-3); }
   .log { margin: 0; max-height: 280px; overflow: auto; padding: var(--space-3); border-radius: var(--radius-md, 8px);
     background: var(--surface-2, var(--bg)); font-family: var(--font-mono); font-size: var(--text-xs, 12px); white-space: pre-wrap; }
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }

@@ -1,24 +1,38 @@
-# Changelog
+﻿# Changelog
 
 All notable changes to pamline Desktop. Versions follow the numbers in
 `package.json`.
 
-## 0.3.0
+## 1.0.0
 
-pamline Desktop is a new app for the **pamline** R package (1.0.0). It continues the earlier desktop app, which was built for a package that is no longer developed, and starts a fresh data folder (`org.pamline.desktop`), so the engine is installed again on first launch.
+The first stable release of pamline Desktop, matching **pamline 1.0.0**, the first stable release of the R package. pamline Desktop is a new app for the **pamline** R package. It continues the earlier desktop app, which was built for a package that is no longer developed, and starts a fresh data folder (`org.pamline.desktop`), so the engine is installed again on first launch.
+
+To cite the app and the package, see **Citing** in the README (and `CITATION.cff`, which GitHub shows as "Cite this repository").
 
 ### Added
+- **Citing**: a `CITATION.cff` file and a README section with the pamline citation (the same text as `citation("pamline")`), the app and BirdNET; the website has the same. The citation is also shown at the bottom of the sidebar, under the app and pamline versions (the citation of the app itself).
+- Softer light mode: grey-blue page and slightly lighter cards instead of pure white; dark mode is unchanged.
 - Scan step: **Deployment sheet check** (`pam_check_deployment_sheet`). It reports header, grid, date, time and coordinate problems before scanning, suggests a file name pattern, and can write a corrected copy of the sheet (`*_fixed.csv` and `*_fixed_changes.csv`) without touching the original.
-- More settings: option to stop the scan when the deployment sheet has errors (`deployments: strict_check`).
+- More settings: option to stop the scan when the deployment sheet has errors (`deployments: strict_check`). This switch could not be saved before; it can now.
+- Project step: the **file name pattern** (`filenames: pattern`) can be edited, with a check that it is a valid pattern with grid, date and time parts and three ready-made examples. On the Scan step, the deployment check's suggested pattern has a **Use this pattern** button that saves it and checks again.
+- Scan step: **Quality checks** card for the gap tolerance (`qc: gap_tolerance_s`) and how many files are read at a time (`qc: header_chunk_size`). The minimum duration is not offered because pamline 1.0.0 does not use it.
+- Calibrate step: **Save as project defaults** stores the calibration settings (target precision, minimum reviews, own-class limit, score scale) in the project settings. The fields now start from the saved values.
+- More settings: BirdNET batch size (`birdnet: chunk_size`) and a **Filter, more settings** card with the filter batch size and duration tolerance (`filter: chunk_size`, `filter: duration_tolerance_s`).
+- **Export** step (last): writes the results as a pamDP data package (deployments, media and observations as CSV with a datapackage.json, checked with pamline's own validator) or as Darwin Core (occurrence.csv, or a full Darwin Core Archive for GBIF with meta.xml, eml.xml and a .zip). Title, description, license, audio address, which events to use and the people behind the dataset are set on the screen; the people are saved in the project (metadata/contributors.csv) and the license, audio and title can be saved in the project settings.
 - **Activity** step (after Occupancy): pamline's activity and richness analyses with their own plots. *Daily pattern* shows when each species is active (smooth curve or bars, by hour, day, week or month, or relative to each species' peak); *Date by hour* is a heatmap of detections per recorded hour with limits on dates, hours, confidence and site; *Richness* shows species accumulation with the Chao2 estimate and richness per site. Species are chosen from a list (the 12 most detected by default), and the tables are saved as CSV next to the pictures.
 - **Calibrate** step (after Validate): finds, for each species, the BirdNET score above which a detection is correct with the chance you choose (pamline's score calibration). Shows what has been reviewed, the thresholds with their intervals and calibration curves, and a button that makes Process use them.
 - Project step: a third model choice, **BirdNET+ V3.0 (preview)**, next to BirdNET default and your own classifier. It is downloaded in a precision you pick, with a progress bar; a dropped connection resumes where it stopped, and the file is checked against pamline's checksum. The project then uses it as a custom classifier. The default model is unchanged.
 - Project step (soundscape settings): a **soundscape engine** switch, R (default) or maad. maad computes the same indices in Python with scikit-maad, which is now bundled in the runtime; pamline's pilot measured about 500 files per hour against about 300 for R (1-hour 48 kHz recordings, 8 workers). The Soundscape step shows the engine in use, and a clear message appears if scikit-maad is missing.
-- Visualize step: the day and night comparison is drawn as box-and-whisker plots of every analysed window (median, quartiles, whiskers at 1.5 × IQR, outliers) instead of bars of the mean. The HTML report uses the same plots. If they cannot be made, pamline's own bar plots are used.
+- Visualize step: the day and night comparison is drawn as box-and-whisker plots of every analysed window (median, quartiles, whiskers at 1.5 Ã— IQR, outliers) instead of bars of the mean. The HTML report uses the same plots. If they cannot be made, pamline's own bar plots are used.
 - Validate step: spectrogram colour schemes (with a reverse option) and separate time and frequency zoom with scrolling.
 - The runtime smoke test checks `pam_ffmpeg_available()`.
+- Continuous checks: the Export, Activity and Soundscape helper tests and the model downloader test now run on every push, and the tests use pamline at the pinned `v1.0.0` tag.
+
+### Fixed
+- A very long badge, such as "Model not found" with a deep file path, no longer makes the page scroll sideways; it wraps instead.
 
 ### Changed
+- The release workflow now publishes a stable (not "pre-release") release, still as a draft until you press Publish.
 - The bundled engine is pamline 1.0.0 (pinned to the `v1.0.0` commit).
 - Grid names are read as written. The grid prefix (`G` by default) only pads and prefixes purely numeric grids; leave it empty to use every grid exactly as written.
 - Removed the soundscape batch-size adjustment: pamline 1.0.0 reads it from the settings itself.
@@ -75,8 +89,8 @@ First version.
 ### Settings and models
 - New projects start from pamline's default settings; nothing to prepare.
 - Settings are edited on screen and saved to the settings file with comments
-  kept and a backup of the previous version. **Save as…** and **Open another
-  settings file…** put the file anywhere.
+  kept and a backup of the previous version. **Save asâ€¦** and **Open another
+  settings fileâ€¦** put the file anywhere.
 - BirdNET's own global model can be downloaded in the app (once, shared by all
   projects), with a choice of species-name language.
 - Own `.tflite` classifiers keep working.

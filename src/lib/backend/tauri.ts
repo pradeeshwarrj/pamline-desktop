@@ -27,7 +27,7 @@ export interface JobSpec {
     | 'occupancy_build' | 'occupancy_results' | 'model_input'
     | 'soundscape' | 'soundscape_results' | 'soundscape_vis'
     | 'report_preview' | 'report' | 'config_save'
-    | 'scan' | 'scan_results' | 'check_deployments' | 'calibration_results' | 'calibrate' | 'calibration_apply' | 'activity_state' | 'activity_run' | 'filter_info' | 'filter'
+    | 'scan' | 'scan_results' | 'check_deployments' | 'calibration_results' | 'calibrate' | 'calibration_apply' | 'activity_state' | 'activity_run' | 'export_state' | 'export_run' | 'filter_info' | 'filter'
     | 'std_state' | 'std_plan' | 'standardize'
     | 'project_create' | 'config_save_as' | 'model_info' | 'model_download'
     | 'diagnostics' | 'example_project';
@@ -56,6 +56,8 @@ export interface JobSpec {
   calibration?: Record<string, unknown>;
   /** activity_run: which tab (daily, heatmap, richness), the species and the options. */
   activity?: Record<string, unknown>;
+  /** export_run: the format (pamdp or darwincore), the folder, the options and the people. */
+  export?: Record<string, unknown>;
   /** check_deployments: also write a corrected copy of the sheet. */
   fix?: boolean;
 }

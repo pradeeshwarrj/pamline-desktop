@@ -10,6 +10,7 @@
   import { showFolder } from '$lib/backend/tauri';
   import { project, refreshProject } from '$lib/backend/project.svelte';
   import { detectJob, isActive } from '$lib/backend/detect.svelte';
+  import { saveChanges } from '$lib/backend/settings.svelte';
   import {
     calibration, loadCalibration, runCalibration, applyCalibration, plotUrl,
     type CalSettings, type CalReviewSpecies, type CalThreshold
@@ -37,14 +38,33 @@
   });
 
   const info = $derived(calibration.info);
-  // fill the fields once, from what the project (or the last run) used
+  // fill the fields once from the project's settings; the pooled fallback is only a per-run choice,
+  // so it comes from the last run
   $effect(() => {
-    const s = info?.used ?? info?.settings;
+    const s = info?.settings;
     if (!s || seeded) return;
     seeded = true;
     target = s.target_precision; minJudged = s.min_judged; minPerClass = s.min_per_class;
-    ownMaxP = s.own_max_p; scale = s.score_scale; pooled = s.pooled_fallback;
+    ownMaxP = s.own_max_p; scale = s.score_scale; pooled = info?.used?.pooled_fallback ?? false;
   });
+
+  // keep these settings as the project's defaults (the Calibrate step then starts from them next time)
+  const defaultsValid = $derived(
+    Number(target) > 0 && Number(target) < 1 && Number(minJudged) >= 2 && Number(minPerClass) >= 1 && Number(ownMaxP) > 0 && Number(ownMaxP) <= 1
+  );
+  let savedNote = $state('');
+  let saveProblem = $state('');
+  async function saveDefaults() {
+    savedNote = '';
+    saveProblem = await saveChanges([
+      { section: 'calibration', key: 'target_precision', value: Number(target) },
+      { section: 'calibration', key: 'min_judged', value: Math.round(Number(minJudged)) },
+      { section: 'calibration', key: 'min_per_class', value: Math.round(Number(minPerClass)) },
+      { section: 'calibration', key: 'own_max_p', value: Number(ownMaxP) },
+      { section: 'calibration', key: 'score_scale', value: scale }
+    ]);
+    if (!saveProblem) savedNote = t('calibrate.savedDefaults');
+  }
 
   const running = $derived(calibration.status === 'running');
   const applying = $derived(calibration.status === 'applying');
@@ -197,7 +217,10 @@
         <Button onclick={() => showFolder(info.dir)}>{t('detect.openFolder')}</Button>
         <span class="muted">{t('calibrate.updated', { when: info.updated ?? '' })}</span>
       {/if}
+      <Button onclick={saveDefaults} disabled={!defaultsValid || busy}>{t('calibrate.saveDefaults')}</Button>
+      {#if savedNote}<span class="muted">{savedNote}</span>{/if}
     </div>
+    {#if saveProblem}<p class="problem">{saveProblem}</p>{/if}
     {#if calibration.status === 'failed'}
       <p class="problem">{calibration.message}</p>
       {#if calibration.log.length}

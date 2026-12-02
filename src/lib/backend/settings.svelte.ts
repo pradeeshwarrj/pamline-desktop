@@ -96,6 +96,23 @@ export async function saveSettings(target?: string) {
   }
 }
 
+/**
+ * Save a few settings straight away, for screens that have their own Save button (Scan, Calibrate)
+ * instead of the Project screen's save bar. Returns an error message, or '' when it worked.
+ */
+export async function saveChanges(changes: { section: string; key: string; value: unknown }[]): Promise<string> {
+  if (!project.folder) return 'No project is open.';
+  try {
+    const events = await runJob({ job: 'config_save', project: project.folder, changes });
+    const finished = events.find((e) => e.type === 'finished');
+    if (finished?.status !== 'ok') return failureMessage(events, 'The settings could not be saved.');
+    applyInspect(events);
+    return '';
+  } catch (e) {
+    return String(e);
+  }
+}
+
 /** Ask where to save the settings, then save them there. */
 export async function saveSettingsAs(title: string, kindName: string) {
   const current = project.config || project.facts?.config || '';

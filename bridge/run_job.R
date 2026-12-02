@@ -5,7 +5,7 @@
 #
 # job.json (written by the app):
 #   {
-#     "job": "inspect" | "project_create" | "config_save" | "config_save_as" | "model_info" | "model_download" | "diagnostics" | "example_project" | "std_state" | "std_plan" | "standardize" | "scan" | "scan_results" | "check_deployments" | "calibration_results" | "calibrate" | "calibration_apply" | "activity_state" | "activity_run" | "filter_info" | "filter" |
+#     "job": "inspect" | "project_create" | "config_save" | "config_save_as" | "model_info" | "model_download" | "diagnostics" | "example_project" | "std_state" | "std_plan" | "standardize" | "scan" | "scan_results" | "check_deployments" | "calibration_results" | "calibrate" | "calibration_apply" | "activity_state" | "activity_run" | "export_state" | "export_run" | "filter_info" | "filter" |
 #            "detect" | "process" | "process_results" |
 #            "validation_state" | "validation_draw" | "validation_metrics" |
 #            "occupancy_build" | "occupancy_results" | "model_input" |
@@ -46,6 +46,7 @@ source(file.path(bridge_dir, "config_edit.R"))
 source(file.path(bridge_dir, "standardize.R"))
 source(file.path(bridge_dir, "soundscape_plots.R"))
 source(file.path(bridge_dir, "activity_plots.R"))
+source(file.path(bridge_dir, "export_helpers.R"))
 `%||%` <- function(a, b) if (is.null(a)) b else a
 # no animated progress bars: the app shows progress from the events
 options(cli.progress_show_after = Inf, cli.dynamic = FALSE, cli.num_colors = 1)
@@ -335,7 +336,23 @@ EDITABLE <- list(
   list("recall", "spec_px", "list"),
   list("recall", "spec_max_hz", "number"),
   list("recall", "seed", "integer"),
-  list("recall", "reviewer", "text"))
+  list("recall", "reviewer", "text"),
+  list("export", "license", "text"),          # CC0-1.0, CC-BY-4.0 or CC-BY-NC-4.0; null when not chosen
+  list("export", "file_public", "boolean"),
+  list("export", "media_url", "text"),
+  list("export", "title", "text"),
+  list("deployments", "strict_check", "boolean"),   # stop the scan when the deployment sheet has errors
+  list("filenames", "pattern", "text"),             # checked by pd_pattern_problem() before it is saved
+  list("calibration", "target_precision", "number"),
+  list("calibration", "min_judged", "integer"),
+  list("calibration", "min_per_class", "integer"),
+  list("calibration", "own_max_p", "number"),
+  list("calibration", "score_scale", "choice"),
+  list("qc", "gap_tolerance_s", "number"),
+  list("qc", "header_chunk_size", "integer"),
+  list("birdnet", "chunk_size", "integer"),
+  list("filter", "chunk_size", "integer"),
+  list("filter", "duration_tolerance_s", "number"))
 
 # Each editable setting: the value in config.yml (or pamline's default) and
 # whether config.yml sets it itself.
@@ -469,6 +486,10 @@ check_allowed_changes <- function(changes) {
   for (ch in changes) {
     if (!paste(ch$section, ch$key, sep = ".") %in% c(allowed, "paths.project_root")) {
       return(paste("This setting cannot be changed here:", ch$section, ch$key))
+    }
+    if (identical(ch$section, "filenames") && identical(ch$key, "pattern")) {
+      problem <- pd_pattern_problem(ch$value)
+      if (!is.null(problem)) return(problem)
     }
   }
   NULL
@@ -1426,6 +1447,91 @@ job_activity_run <- function(cfg) {
   list(status = "ok")
 }
 
+# ---- export (pamline's pamDP data package and Darwin Core) ----------------------
+# Both read the scan (audio_master.csv) and the cleaned events of Process. The people list of the
+# dataset is kept in the project (metadata/contributors.csv) so it fills in again next time.
+
+export_paths <- function(cfg) {
+  list(people = file.path(cfg$paths$metadata, "contributors.csv"), dirs = exp_default_dirs(cfg),
+       clean = file.path(processed_dir(cfg), "detections_clean.csv"),
+       master = file.path(cfg$paths$metadata, "audio_master.csv"))
+}
+
+emit_export <- function(cfg) {
+  p <- export_paths(cfg)
+  have_clean <- file.exists(p$clean); have_master <- file.exists(p$master)
+  n_events <- NA_integer_; n_species <- NA_integer_
+  if (have_clean && "scientific_name" %in% names(data.table::fread(p$clean, nrows = 0))) {
+    d <- data.table::fread(p$clean, select = "scientific_name")
+    n_events <- nrow(d); n_species <- data.table::uniqueN(d$scientific_name)
+  }
+  ec <- cfg$export
+  txt <- function(x) if (is.null(x) || is.na(x) || !nzchar(as.character(x))) NA_character_ else as.character(x)
+  pd_emit("export",
+          ready = have_clean && have_master, has_master = have_master, has_clean = have_clean,
+          n_events = n_events, n_species = n_species,
+          defaults = list(license = txt(ec$license), file_public = isTRUE(ec$file_public),
+                          media_url = txt(ec$media_url), title = txt(ec$title)),
+          people = exp_contributors_read(p$people), dirs = p$dirs,
+          existing = list(pamdp = exp_files_info(p$dirs$pamdp), darwincore = exp_files_info(p$dirs$darwincore)))
+  invisible(TRUE)
+}
+
+job_export_state <- function(cfg) {
+  emit_export(cfg)
+  list(status = "ok")
+}
+
+job_export_run <- function(cfg) {
+  a <- job$export %||% list()
+  fmt <- a$format %||% "pamdp"
+  if (!fmt %in% c("pamdp", "darwincore")) fmt <- "pamdp"
+  p <- export_paths(cfg)
+  if (!file.exists(p$master)) return(list(status = "failed", message = "The recordings have not been scanned yet. Scan them first."))
+  if (!file.exists(p$clean)) return(list(status = "failed", message = "There are no cleaned detections yet. Run Process first."))
+
+  out_dir <- exp_clean_text(a$out_dir) %||% p$dirs[[fmt]]
+  people <- exp_people_table(a$contributors)
+  exp_contributors_write(people, p$people)          # remember the people for next time
+  archive <- fmt == "darwincore" && isTRUE(a$archive)
+  if (archive && !nrow(people)) {
+    return(list(status = "failed", message = "A Darwin Core Archive needs at least one person (a name) for its metadata. Add someone under People."))
+  }
+  people_arg <- if (nrow(people)) people else NULL
+  use_validation <- !identical(a$use_validation, FALSE)
+  common <- list(out_dir = out_dir, use_validation = use_validation, qc_only = isTRUE(a$qc_only),
+                 file_public = isTRUE(a$file_public), media_url = exp_clean_text(a$media_url),
+                 classified_by = exp_clean_text(a$classified_by) %||% "BirdNET",
+                 license = exp_clean_text(a$license), title = exp_clean_text(a$title),
+                 description = exp_clean_text(a$description), contributors = people_arg)
+  stamp <- format(Sys.time(), "%Y-%m-%d %H:%M")
+  pd_emit("stage", stage = "export", label = if (fmt == "pamdp") "Writing the data package" else "Writing the Darwin Core files")
+
+  if (fmt == "pamdp") {
+    res <- with_log_events(do.call(pam_run_stage, c(list("09_export", pam_export_pamdp, cfg), common)))
+    if (res$status != "ok") return(list(status = "failed", message = "The export failed; see the log."))
+    v <- tryCatch(pam_validate_datapackage(out_dir), error = function(e) list(valid = NA, problems = conditionMessage(e)))
+    pd_emit("export_result", format = fmt, out_dir = out_dir, files = exp_files_info(out_dir),
+            rows = as.list(res$result$rows), valid = if (is.na(v$valid)) NA else isTRUE(v$valid),
+            problems = I(as.character(v$problems)), updated = stamp)
+  } else {
+    res <- with_log_events(do.call(pam_run_stage, c(list("09_export", pam_export_darwincore, cfg), common, list(archive = archive))))
+    if (res$status != "ok") return(list(status = "failed", message = "The export failed; see the log."))
+    out <- res$result
+    zip_path <- NULL; zip_error <- NULL
+    if (archive) {
+      runtime <- if (length(job$runtime) == 1 && nzchar(job$runtime)) job$runtime else Sys.getenv("CONDA_PREFIX")
+      python <- if (.Platform$OS.type == "windows") file.path(runtime, "python.exe") else file.path(runtime, "bin", "python")
+      zip_path <- file.path(dirname(out_dir), paste0(basename(out_dir), ".zip"))
+      zipped <- tryCatch(exp_zip_files(c(out$file, out$meta, out$eml), zip_path, python), error = function(e) e)
+      if (inherits(zipped, "error")) { zip_error <- conditionMessage(zipped); zip_path <- NULL }
+    }
+    pd_emit("export_result", format = fmt, archive = archive, out_dir = out_dir, files = exp_files_info(out_dir),
+            rows = list(occurrence = out$rows), zip = zip_path, zip_error = zip_error, updated = stamp)
+  }
+  list(status = "ok")
+}
+
 # ---- scan (pamline Stage 1) and filter (Stage 2) ---------------------------
 
 # Summary of the last scan, from the files pamline wrote.
@@ -1651,6 +1757,8 @@ result <- tryCatch(
          calibration_apply = job_calibration_apply(cfg),
          activity_state = job_activity_state(cfg),
          activity_run = job_activity_run(cfg),
+         export_state = job_export_state(cfg),
+         export_run = job_export_run(cfg),
          occupancy_build = job_occupancy_build(cfg),
          occupancy_results = job_occupancy_results(cfg),
          model_input = job_model_input(cfg),

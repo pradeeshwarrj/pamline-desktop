@@ -1,5 +1,5 @@
 # Fast checks on every push and pull request: the interface's types, the Rust
-# tests, and the R bridge tests. (The engine-wide checks are in the other workflows.)
+# tests, and the R and Python bridge tests. (The engine-wide checks are in the other workflows.)
 
 name: tests
 
@@ -7,6 +7,10 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+
+env:
+  # the pamline release the app is built for; change it together with runtime/scripts/install_r_extras.R
+  PAMLINE_TAG: v1.0.0
 
 jobs:
   tests:
@@ -48,5 +52,53 @@ jobs:
         run: |
           Rscript bridge/tests/test_protocol.R
           # config_edit tests need pamline's default settings file
-          git clone --depth 1 https://github.com/pradeeshwarrj/pamline.git "$RUNNER_TEMP/pamline"
+          # (the same pamline version the app bundles, not the newest code)
+          git clone --depth 1 --branch "$PAMLINE_TAG" https://github.com/pradeeshwarrj/pamline.git "$RUNNER_TEMP/pamline"
           Rscript bridge/tests/test_config_edit.R "$RUNNER_TEMP/pamline/inst/extdata/config_template.yml"
+
+  # The tests of the Export, Activity and Soundscape helpers and of the model downloader.
+  # They need pamline itself, ggplot2 and Python. A test that finds a package missing
+  # skips itself quietly, so the "Check the packages" step fails the job if one is absent.
+  bridge-extra:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: pamline at the version the app bundles
+        uses: actions/checkout@v4
+        with:
+          repository: pradeeshwarrj/pamline
+          ref: ${{ env.PAMLINE_TAG }}
+          path: pamline-src
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - name: R packages and pamline (with the system libraries they need)
+        uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          packages: |
+            any::jsonlite
+            any::yaml
+            any::data.table
+            any::ggplot2
+            any::processx
+            local::./pamline-src
+          cache-version: 1
+
+      - name: Check the packages are really there
+        run: |
+          Rscript -e 'miss <- setdiff(c("data.table", "ggplot2", "processx", "pamline"), rownames(installed.packages())); if (length(miss)) stop("missing: ", paste(miss, collapse = ", ")); cat("pamline", as.character(packageVersion("pamline")), "\n")'
+          python --version
+
+      - name: Export, Activity, Soundscape and downloader tests
+        run: |
+          Rscript bridge/tests/test_export_helpers.R
+          Rscript bridge/tests/test_activity_plots.R
+          Rscript bridge/tests/test_soundscape_plots.R
+          python bridge/tests/test_fetch_file.py

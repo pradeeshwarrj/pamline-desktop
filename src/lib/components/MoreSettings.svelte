@@ -147,7 +147,13 @@
             <input id="m-prod" class="input" type="number" min="1" step="1" value={num('birdnet', 'n_producers')}
               oninput={(e) => setNum('birdnet', 'n_producers', e.currentTarget.value, true)} />
           </div>
+          <div>
+            <label class="sub" for="m-chunk">{t('settings.birdnetChunk')}</label>
+            <input id="m-chunk" class="input" type="number" min="1" step="10" value={num('birdnet', 'chunk_size')}
+              oninput={(e) => setNum('birdnet', 'chunk_size', e.currentTarget.value, true)} />
+          </div>
         </div>
+        <span class="muted">{t('settings.birdnetChunkHint')}</span>
         <span class="sub">{t('settings.device')}</span>
         <Pills label={t('settings.device')} bind:value={getDevice, setDevice} options={[
           { value: 'CPU', label: 'CPU' }, { value: 'GPU', label: 'GPU' }]} />
@@ -166,6 +172,22 @@
               oninput={(e) => setNum('birdnet', 'bandpass_fmax', e.currentTarget.value)} />
           </div>
         </div>
+      </Card>
+
+      <Card title={t('settings.filterMore')} hint={t('settings.filterMoreHint')}>
+        <div class="pair">
+          <div>
+            <label class="sub" for="m-fchunk">{t('settings.filterChunk')}</label>
+            <input id="m-fchunk" class="input" type="number" min="1" step="10" value={num('filter', 'chunk_size')}
+              oninput={(e) => setNum('filter', 'chunk_size', e.currentTarget.value, true)} />
+          </div>
+          <div>
+            <label class="sub" for="m-ftol">{t('settings.filterTolerance')}</label>
+            <input id="m-ftol" class="input" type="number" min="0" step="0.1" value={num('filter', 'duration_tolerance_s')}
+              oninput={(e) => setNum('filter', 'duration_tolerance_s', e.currentTarget.value)} />
+          </div>
+        </div>
+        <span class="muted">{t('settings.filterMoreNote')}</span>
       </Card>
 
       <Card title={t('settings.validationMore')} hint={t('settings.validationMoreHint')}>

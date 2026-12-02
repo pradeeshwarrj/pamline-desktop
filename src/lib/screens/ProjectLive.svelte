@@ -38,6 +38,23 @@
   const str = (section: string, key: string) => (get(section, key) ?? '') as string;
   const slash = (p: string) => p.replace(/\\/g, '/');
 
+  // The file name pattern: how the grid, date and time are read from each recording's name.
+  const PATTERNS = [
+    { id: 'g4', label: 'G0059', rx: String.raw`^(?<grid>G\d{4})_(?<date>\d{8})_(?<time>\d{6})(_chunk\d+)?\.(flac|wav)$` },
+    { id: 'l5', label: 'TAMIN001', rx: String.raw`^(?<grid>[A-Za-z]{5}\d{3})_(?<date>\d{8})_(?<time>\d{6})(_chunk\d+)?\.(flac|wav)$` },
+    { id: 'any', label: 'SITE-A12', rx: String.raw`^(?<grid>[A-Za-z0-9-]+)_(?<date>\d{8})_(?<time>\d{6})(_chunk\d+)?\.(flac|wav)$` }
+  ];
+  // the same check the engine makes before it saves the pattern: not empty, compiles, and has the
+  // grid, date and time groups
+  function patternProblem(p: string): string {
+    if (!p.trim()) return t('settings.patternEmpty');
+    try { new RegExp(p); } catch { return t('settings.patternInvalid'); }
+    const missing = ['grid', 'date', 'time'].filter((g) => !p.includes(`(?<${g}>`));
+    return missing.length ? t('settings.patternGroups', { missing: missing.join(', ') }) : '';
+  }
+  const patternText = $derived(str('filenames', 'pattern'));
+  const patternIssue = $derived(patternProblem(patternText));
+
 
   // ---- worker choices: "Auto" (pamline: half the physical cores) or a number ----
   const physical = $derived(f?.cores_physical ?? 4);
@@ -124,6 +141,16 @@
           <Badge palette="peach">{t('settings.unreadableNames', { n: f.n_unreadable_names, of: ex.sample_size })}</Badge>
         {/if}
       {/if}
+      <label class="sub" for="s-pat">{t('settings.pattern')}</label>
+      <input id="s-pat" class="input mono" spellcheck="false" value={patternText}
+        oninput={(e) => set('filenames', 'pattern', e.currentTarget.value)} />
+      {#if patternIssue}<span class="problem">{patternIssue}</span>{:else}<span class="muted">{t('settings.patternHint')}</span>{/if}
+      <div class="chips">
+        <span class="muted">{t('settings.patternExamples')}</span>
+        {#each PATTERNS as pt (pt.id)}
+          <Button size="sm" onclick={() => set('filenames', 'pattern', pt.rx)}>{pt.label}</Button>
+        {/each}
+      </div>
       <label class="sub" for="s-tz">{t('settings.timezone')}</label>
       <input id="s-tz" class="input" value={str('filenames', 'timezone')} placeholder="Asia/Kolkata"
         oninput={(e) => set('filenames', 'timezone', e.currentTarget.value)} />
@@ -319,6 +346,7 @@
   .row { display: flex; gap: var(--space-2); align-items: center; }
   .chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
   .muted { font-size: var(--text-sm); color: var(--muted); }
+  .mono { font-family: var(--font-mono); font-size: var(--text-xs); }
   .sub { font-size: var(--text-sm); color: var(--muted); margin-top: var(--space-1); }
   .strong { font-weight: var(--weight-semibold); }
   .between { display: flex; justify-content: space-between; align-items: baseline; }
