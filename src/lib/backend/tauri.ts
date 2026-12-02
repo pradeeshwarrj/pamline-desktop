@@ -27,7 +27,7 @@ export interface JobSpec {
     | 'occupancy_build' | 'occupancy_results' | 'model_input'
     | 'soundscape' | 'soundscape_results' | 'soundscape_vis'
     | 'report_preview' | 'report' | 'config_save'
-    | 'scan' | 'scan_results' | 'check_deployments' | 'filter_info' | 'filter'
+    | 'scan' | 'scan_results' | 'check_deployments' | 'calibration_results' | 'calibrate' | 'calibration_apply' | 'activity_state' | 'activity_run' | 'filter_info' | 'filter'
     | 'std_state' | 'std_plan' | 'standardize'
     | 'project_create' | 'config_save_as' | 'model_info' | 'model_download'
     | 'diagnostics' | 'example_project';
@@ -52,6 +52,10 @@ export interface JobSpec {
   /** model_download: which model (default BirdNET v2.4) and its precision (BirdNET+ V3.0). */
   model?: 'birdnet_v2.4' | 'birdnet_v3.0';
   precision?: string;
+  /** calibrate: settings for this run (target_precision, min_judged, ...). */
+  calibration?: Record<string, unknown>;
+  /** activity_run: which tab (daily, heatmap, richness), the species and the options. */
+  activity?: Record<string, unknown>;
   /** check_deployments: also write a corrected copy of the sheet. */
   fix?: boolean;
 }

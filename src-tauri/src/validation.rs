@@ -36,13 +36,19 @@ pub fn save_validation_answer(results_path: String, answer: Answer) -> Result<()
     upsert_answer(&path, &answer)
 }
 
+/// The folders the window may show files from: a validation folder (clips, spectrograms) and plots
+/// folders ("plots" for the soundscape, "calibration_plots", "activity_plots").
+fn is_media_folder_name(name: &str) -> bool {
+    name == "validation" || name == "plots" || name.ends_with("_plots")
+}
+
 /// Let the window show files from a validation folder (clips, spectrograms)
-/// or a soundscape plots folder.
+/// or a plots folder.
 #[tauri::command]
 pub fn allow_media_folder(app: AppHandle, folder: String) -> Result<(), String> {
     let dir = PathBuf::from(&folder);
     let name = dir.file_name().and_then(|n| n.to_str());
-    if !matches!(name, Some("validation") | Some("plots")) || !dir.is_dir() {
+    if !name.is_some_and(is_media_folder_name) || !dir.is_dir() {
         return Err(format!("not a validation or plots folder: {folder}"));
     }
     app.asset_protocol_scope()
@@ -102,6 +108,16 @@ pub fn upsert_answer(path: &Path, answer: &Answer) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn media_folders_are_validation_and_plots_folders_only() {
+        for ok in ["validation", "plots", "calibration_plots", "activity_plots"] {
+            assert!(is_media_folder_name(ok), "{ok} should be allowed");
+        }
+        for no in ["", "Documents", "plots_old", "myplots", "validations", "secrets"] {
+            assert!(!is_media_folder_name(no), "{no} should be refused");
+        }
+    }
 
     fn answer(id: i64, verdict: &str, species: &str) -> Answer {
         Answer {

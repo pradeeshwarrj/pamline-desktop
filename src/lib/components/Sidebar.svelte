@@ -17,6 +17,8 @@
   import { processJob } from '$lib/backend/process.svelte';
   import { validation } from '$lib/backend/validation.svelte';
   import { occupancy } from '$lib/backend/occupancy.svelte';
+  import { calibration } from '$lib/backend/calibrate.svelte';
+  import { activity } from '$lib/backend/activity.svelte';
   import { soundscape, soundscapeJob } from '$lib/backend/soundscape.svelte';
   import { report } from '$lib/backend/report.svelte';
   import { t } from '$lib/i18n';
@@ -49,6 +51,8 @@
       const answered = samples.filter((s) => validation.answers[s.sample_id]).length;
       out.validate = answered === samples.length ? { done: true } : { note: `${answered}/${samples.length}` };
     }
+    if (calibration.info?.applied) out.calibrate = { done: true };
+    if (Object.values(activity.results).some(Boolean)) out.activity = { done: true };
     if (soundscape.info?.report) out.visualize = { done: true };
     if (isActive(soundscapeJob.status) && soundscapeJob.total) {
       out.soundscape = { note: `${Math.floor(((soundscapeJob.done + soundscapeJob.failed) / soundscapeJob.total) * 100)}%` };

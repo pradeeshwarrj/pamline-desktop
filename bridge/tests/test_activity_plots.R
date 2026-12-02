@@ -1,0 +1,63 @@
+# Tests for the Activity step helpers. Run from the project folder:
+#   Rscript bridge/tests/test_activity_plots.R
+source(file.path("bridge", "activity_plots.R"))
+ok <- function(cond, what) { if (!isTRUE(cond)) stop("FAILED: ", what); cat("ok  ", what, "\n") }
+if (!requireNamespace("data.table", quietly = TRUE)) { cat("SKIP: needs data.table\n"); quit(status = 0L) }
+
+# default species: the most detected first, ties by name, at most n
+sp <- data.table::data.table(scientific_name = c("C c", "A a", "B b", "D d"), events = c(5, 50, 50, 1))
+ok(identical(act_default_species(sp, 2L), c("A a", "B b")), "the most detected species come first, ties by name")
+ok(identical(act_default_species(sp, 10L), c("A a", "B b", "C c", "D d")), "fewer species than n: all of them")
+ok(length(act_default_species(NULL)) == 0 && length(act_default_species(sp[0])) == 0, "no species: nothing")
+
+# height follows the number of panels, three to a row
+ok(act_plot_height(1) == act_plot_height(3), "one to three species share a row")
+ok(act_plot_height(4) > act_plot_height(3), "a fourth species adds a row")
+ok(abs(act_plot_height(12) - (4 * 2.3 + 1)) < 1e-9, "twelve species: four rows")
+ok(act_plot_height(0) >= 3.2 && act_plot_height(1000) <= 40, "the height stays between 3.2 and 40 inches")
+
+# peak hour from a density table
+dens <- data.table::data.table(
+  species = rep(c("A", "B"), each = 4), hour = rep(c(5, 6, 7, 8), 2),
+  density = c(0.1, 0.4, 0.2, 0.1, 0.3, 0.2, 0.1, 0.05), reliable = c(rep(TRUE, 4), rep(FALSE, 4)))
+pk <- act_peak_hours(dens)
+ok(pk[species == "A", peak_hour] == 6 && pk[species == "B", peak_hour] == 5, "peak hour is where the density is highest")
+ok(pk[species == "A", reliable] && !pk[species == "B", reliable], "a curve is reliable only when all its points are")
+ok(NROW(act_peak_hours(dens[0])) == 0, "an empty density gives an empty table")
+
+# per-species summary of a pooled activity table
+act <- data.table::data.table(
+  species = rep("A", 3), scientific_name = "A a", period = c(5L, 6L, 7L),
+  n_detections = c(2L, 9L, 4L), detections_per_hour = c(0.5, 3, 1))
+sm <- act_species_summary(act)
+ok(sm$n_detections == 15 && sm$busiest == 6L, "summary: total detections and the busiest period")
+
+# panel titles and the three-column layout
+lab <- act_panel_label(c("Psittacula columboides_Malabar Parakeet (n = 80)", "Other species", "Gracula indica_Southern Hill Myna"), width = 20)
+ok(startsWith(lab[1], "Psittacula columboides\n") && grepl("\n", lab[1], fixed = TRUE), "title: scientific name, then the wrapped common name on new lines")
+ok(identical(lab[2], "Other species"), "a title without an underscore is kept")
+if (requireNamespace("ggplot2", quietly = TRUE)) {
+  d <- data.frame(x = rep(1:3, 8), y = rep(1:3, 8), species = rep(paste0("Genus sp", 1:8, "_Common name ", 1:8), each = 3))
+  f <- ggplot2::ggplot(d, ggplot2::aes(x, y)) + ggplot2::geom_line() + ggplot2::facet_wrap(~ species, scales = "free_y")
+  g <- act_tidy_facets(f)
+  lay <- ggplot2::ggplot_build(g)$layout$layout
+  ok(max(lay$COL) == 3 && max(lay$ROW) == 3, "eight panels are laid out in three columns")
+  ok(identical(g$facet$params$free$y, TRUE) && identical(g$facet$params$free$x, FALSE), "the facet keeps its free y scale")
+  plain <- ggplot2::ggplot(d, ggplot2::aes(x, y)) + ggplot2::geom_line()
+  ok(identical(act_tidy_facets(plain), plain), "a plot without facets is returned unchanged")
+}
+
+# saving a picture
+if (requireNamespace("ggplot2", quietly = TRUE)) {
+  p <- ggplot2::ggplot(data.frame(x = 1:3, y = c(1, 3, 2)), ggplot2::aes(x, y)) + ggplot2::geom_line()
+  f <- file.path(tempdir(), "act_test", "plot.png")
+  out <- act_save_plot(p, f, n_panels = 6)
+  ok(identical(out, f) && file.exists(f) && file.size(f) > 1000, "a picture is saved, creating its folder")
+}
+# fresh picture names, and clearing the older ones of a group
+d <- file.path(tempdir(), "act_names"); dir.create(d, showWarnings = FALSE)
+for (f in c("daily_hour_101010.png", "daily_day_101011.png", "heatmap_101012.png", "keep.txt")) file.create(file.path(d, f))
+act_clear_plots(d, "daily")
+ok(identical(sort(list.files(d)), c("heatmap_101012.png", "keep.txt")), "clearing a group removes only its pictures")
+ok(grepl("^daily_hour_[0-9]{6}[.]png$", basename(act_new_path(d, "daily_hour"))), "a new picture name carries the time")
+cat("all activity helper tests passed\n")

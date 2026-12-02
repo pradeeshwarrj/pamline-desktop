@@ -33,7 +33,9 @@ export const stages: Stage[] = [
   { id: 'detect',    path: '/detect',    palette: 'lavender', workflows: ['A'] },
   { id: 'process',   path: '/process',   palette: 'peach', workflows: ['A'] },
   { id: 'validate',  path: '/validate',  palette: 'rose', workflows: ['A'] },
+  { id: 'calibrate', path: '/calibrate', palette: 'aqua', workflows: ['A'] },
   { id: 'occupancy', path: '/occupancy', palette: 'butter', workflows: ['A'] },
+  { id: 'activity',  path: '/activity',  palette: 'lavender', workflows: ['A'] },
   { id: 'report',    path: '/report',    palette: 'sage', workflows: ['A'] }
 ];
 

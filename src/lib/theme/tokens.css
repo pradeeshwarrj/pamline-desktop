@@ -51,7 +51,7 @@
 
   /* ---- Layout ---- */
   --sidebar-width: 232px;
-  --content-max: 960px;
+  --content-max: 1280px;
   --control-height: 44px;   /* buttons and inputs (44px = comfortable click target) */
 
   /* ---- Neutral colours: LIGHT ---- */

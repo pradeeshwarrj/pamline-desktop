@@ -31,9 +31,12 @@
     background: var(--soft);
   }
   button {
-    flex: 1;
+    /* equal shares that may shrink below the text's own width, so a long label wraps instead of spilling out */
+    flex: 1 1 0;
+    min-width: 0;
+    overflow-wrap: break-word;   /* only as a last resort: a word that fits is never split */
     min-height: 40px;
-    padding: 0 var(--space-3);
+    padding: 0 var(--space-1);
     border-radius: 9px;
     border: 0;
     background: transparent;

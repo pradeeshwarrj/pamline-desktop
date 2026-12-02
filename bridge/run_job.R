@@ -5,7 +5,7 @@
 #
 # job.json (written by the app):
 #   {
-#     "job": "inspect" | "project_create" | "config_save" | "config_save_as" | "model_info" | "model_download" | "diagnostics" | "example_project" | "std_state" | "std_plan" | "standardize" | "scan" | "scan_results" | "check_deployments" | "filter_info" | "filter" |
+#     "job": "inspect" | "project_create" | "config_save" | "config_save_as" | "model_info" | "model_download" | "diagnostics" | "example_project" | "std_state" | "std_plan" | "standardize" | "scan" | "scan_results" | "check_deployments" | "calibration_results" | "calibrate" | "calibration_apply" | "activity_state" | "activity_run" | "filter_info" | "filter" |
 #            "detect" | "process" | "process_results" |
 #            "validation_state" | "validation_draw" | "validation_metrics" |
 #            "occupancy_build" | "occupancy_results" | "model_input" |
@@ -45,6 +45,7 @@ source(file.path(bridge_dir, "protocol.R"))
 source(file.path(bridge_dir, "config_edit.R"))
 source(file.path(bridge_dir, "standardize.R"))
 source(file.path(bridge_dir, "soundscape_plots.R"))
+source(file.path(bridge_dir, "activity_plots.R"))
 `%||%` <- function(a, b) if (is.null(a)) b else a
 # no animated progress bars: the app shows progress from the events
 options(cli.progress_show_after = Inf, cli.dynamic = FALSE, cli.num_colors = 1)
@@ -1160,6 +1161,271 @@ job_validation_metrics <- function(cfg) {
   list(status = "ok")
 }
 
+# ---- calibration (pamline Stage 5c) -----------------------------------------
+# Turns the reviewed verdicts of the Validate step into one score threshold per species
+# (logistic regression of correct/incorrect on the BirdNET score). The review itself is
+# read from validation_results.csv, the file the Validate screen writes.
+
+calibration_paths <- function(cfg) {
+  vdir <- validation_dir(cfg)
+  list(dir = vdir,
+       thresholds = file.path(vdir, "calibration_thresholds.csv"),
+       models = file.path(vdir, "calibration_models.csv"),
+       used = file.path(vdir, "calibration_settings.json"),
+       plots = file.path(vdir, "calibration_plots"),
+       species_file = file.path(vdir, "species_thresholds.csv"))
+}
+
+# The calibration settings: the project's settings, with any the screen sent for this run.
+calibration_settings <- function(cfg, over = list()) {
+  cc <- cfg$calibration
+  pick <- function(key, default) over[[key]] %||% cc[[key]] %||% default
+  list(target_precision = as.numeric(pick("target_precision", 0.9)),
+       min_judged = as.integer(pick("min_judged", 30)),
+       min_per_class = as.integer(pick("min_per_class", 5)),
+       own_max_p = as.numeric(pick("own_max_p", 0.05)),
+       score_scale = as.character(pick("score_scale", "logit")),
+       pooled_fallback = isTRUE(over$pooled_fallback %||% FALSE))
+}
+
+# What has been reviewed so far, and how many species could have a model of their own.
+calibration_review <- function(cfg, s) {
+  val <- tryCatch(pamline::pam_validation_import(cfg), error = function(e) NULL)
+  empty <- list(n_judged = 0L, n_unsure = 0L, n_species = 0L, n_ready = 0L, species = list())
+  if (is.null(val) || !nrow(val)) return(empty)
+  v <- tolower(trimws(val$verdict))
+  val <- val[v %in% c("correct", "incorrect", "unsure")][, verdict := tolower(trimws(verdict))]
+  by <- val[, .(n_correct = sum(verdict == "correct"), n_incorrect = sum(verdict == "incorrect"),
+                n_unsure = sum(verdict == "unsure")), by = scientific_name]
+  by[, n_judged := n_correct + n_incorrect]
+  by[, ready := n_judged >= s$min_judged & n_correct >= s$min_per_class & n_incorrect >= s$min_per_class]
+  data.table::setorder(by, -n_judged)
+  list(n_judged = sum(by$n_judged), n_unsure = sum(by$n_unsure), n_species = sum(by$n_judged > 0),
+       n_ready = sum(by$ready), species = by[n_judged > 0])
+}
+
+emit_calibration <- function(cfg, over = list()) {
+  p <- calibration_paths(cfg)
+  s <- calibration_settings(cfg, over)
+  review <- calibration_review(cfg, s)
+  used <- if (file.exists(p$used)) tryCatch(jsonlite::fromJSON(p$used), error = function(e) NULL) else NULL
+  have <- file.exists(p$thresholds)
+  thresholds <- if (have) data.table::fread(p$thresholds) else data.table::data.table()
+  if (nrow(thresholds)) {
+    for (cn in intersect(c("threshold", "ci_low", "ci_high", "p_at_threshold", "precision_est", "auc"), names(thresholds))) {
+      thresholds[[cn]] <- round(thresholds[[cn]], 3)
+    }
+    data.table::setorder(thresholds, method, scientific_name)
+  }
+  plots <- if (dir.exists(p$plots)) list.files(p$plots, pattern = "[.]png$") else character()
+  target <- cfg$processing$species_thresholds_file
+  pd_emit("calibration",
+          available = have, dir = p$dir, plots_dir = if (length(plots)) p$plots else NULL, plots = I(plots),
+          updated = if (have) format(file.mtime(p$thresholds), "%Y-%m-%d %H:%M") else NULL,
+          settings = s, used = used, review = review, thresholds = thresholds,
+          species_file = p$species_file,
+          applied = !is.null(target) && nzchar(target %||% "") && file.exists(p$species_file) &&
+            identical(normalizePath(target, winslash = "/", mustWork = FALSE),
+                      normalizePath(p$species_file, winslash = "/", mustWork = FALSE)),
+          default_confidence = cfg$processing$min_confidence %||% 0.5)
+  invisible(have)
+}
+
+job_calibration_results <- function(cfg) {
+  emit_calibration(cfg, job$calibration %||% list())
+  list(status = "ok")
+}
+
+job_calibrate <- function(cfg) {
+  p <- calibration_paths(cfg)
+  s <- calibration_settings(cfg, job$calibration %||% list())
+  review <- calibration_review(cfg, s)
+  if (review$n_judged == 0) {
+    return(list(status = "failed", message = "Nothing has been reviewed yet. Review some detections on the Validate step first."))
+  }
+  pd_emit("stage", stage = "calibrate", label = "Calibrating thresholds")
+  res <- with_log_events(pam_run_stage(
+    "05c_calibration", pam_calibrate, cfg,
+    target = s$target_precision, score_scale = s$score_scale, min_judged = s$min_judged,
+    min_per_class = s$min_per_class, own_max_p = s$own_max_p, pooled_fallback = s$pooled_fallback,
+    write = TRUE, plots = TRUE))
+  if (res$status != "ok") return(list(status = "failed", message = "The calibration failed; see the log."))
+  writeLines(jsonlite::toJSON(s, auto_unbox = TRUE, pretty = TRUE), p$used)
+  # plots of an earlier run for species that no longer have a model would mislead
+  fitted <- gsub("[^A-Za-z0-9]+", "_", unique(res$result$curve$scientific_name))
+  old <- list.files(p$plots, pattern = "[.]png$", full.names = TRUE)
+  stale <- old[!sub("[.]png$", "", basename(old)) %in% c(fitted, "ALL")]
+  if (length(stale)) unlink(stale)
+  emit_calibration(cfg, s)
+  list(status = "ok", minutes = round(as.numeric(res$duration), 2), warnings = res$warnings)
+}
+
+# Use the calibrated thresholds in Process: write them as a species_thresholds.csv (the
+# file Process reads: scientific_name and threshold) and point the project's settings at it.
+job_calibration_apply <- function(cfg) {
+  p <- calibration_paths(cfg)
+  if (!file.exists(p$thresholds)) {
+    return(list(status = "failed", message = "Calibrate the thresholds first."))
+  }
+  th <- data.table::fread(p$thresholds)
+  th <- th[is.finite(threshold)]
+  keep <- intersect(c("scientific_name", "threshold", "method", "precision_est", "n_judged", "n_events_kept", "reason"), names(th))
+  data.table::fwrite(th[, keep, with = FALSE], p$species_file)
+  pd_emit("log", level = "INFO", stage = "app", text = sprintf("Wrote %d species thresholds to %s", nrow(th), p$species_file))
+  job$changes <<- list(list(section = "processing", key = "species_thresholds_file",
+                            value = normalizePath(p$species_file, winslash = "/", mustWork = FALSE)))
+  saved <- job_config_save(pam_config_read(found$config))
+  if (!identical(saved$status, "ok")) return(saved)
+  emit_calibration(pam_config_read(found$config))
+  list(status = "ok")
+}
+
+# ---- activity and richness (pamline's products of the cleaned detections) ------
+# Pictures are pamline's own plots, saved as PNG; the tables are pamline's, written as CSV
+# next to them. All of it reads the cleaned detections of Process (detections_clean.csv).
+
+activity_paths <- function(cfg) {
+  run <- cfg$birdnet$run_id
+  list(run = run, out = file.path(cfg$paths$outputs, run), plots = file.path(cfg$paths$outputs, run, "activity_plots"))
+}
+
+# What the step can offer: the species of the cleaned detections, the recorded dates and the sites.
+emit_activity <- function(cfg) {
+  p <- activity_paths(cfg)
+  clean_path <- file.path(processed_dir(cfg), "detections_clean.csv")
+  species <- data.table::data.table(scientific_name = character(), common_name = character(), events = integer())
+  if (file.exists(clean_path)) {
+    cols <- intersect(c("scientific_name", "common_name"), names(data.table::fread(clean_path, nrows = 0)))
+    clean <- data.table::fread(clean_path, select = cols)
+    if (NROW(clean) && "scientific_name" %in% names(clean)) {
+      if (!"common_name" %in% names(clean)) clean[, common_name := scientific_name]
+      species <- clean[, .(events = .N), by = .(scientific_name, common_name)][order(-events, scientific_name)]
+    }
+  }
+  dates <- NULL; sites <- character()
+  master <- tryCatch(pamline:::pam_site_master(cfg)$master, error = function(e) NULL)
+  if (!is.null(master) && NROW(master)) {
+    d <- suppressWarnings(as.Date(substr(as.character(master$start_time), 1, 10)))
+    if (any(!is.na(d))) dates <- format(range(d, na.rm = TRUE))
+    sites <- sort(unique(as.character(master$site_id)))
+  }
+  files <- if (dir.exists(p$plots)) list.files(p$plots, pattern = "[.]png$") else character()
+  pd_emit("activity",
+          available = NROW(species) > 0, run_id = p$run, species = species,
+          default_species = I(act_default_species(species)),
+          date_min = if (!is.null(dates)) dates[1] else NULL, date_max = if (!is.null(dates)) dates[2] else NULL,
+          sites = I(sites), outputs_dir = p$out, plots_dir = if (length(files)) p$plots else NULL, plots = I(files))
+  invisible(TRUE)
+}
+
+job_activity_state <- function(cfg) {
+  emit_activity(cfg)
+  list(status = "ok")
+}
+
+# Round the numbers of a table for display (the CSV pamline wrote keeps full precision).
+act_tidy <- function(dt, digits = 3) {
+  dt <- data.table::as.data.table(dt)
+  for (cn in names(dt)) if (is.numeric(dt[[cn]]) && !is.integer(dt[[cn]])) dt[[cn]] <- round(dt[[cn]], digits)
+  utils::head(dt, 300)
+}
+
+job_activity_run <- function(cfg) {
+  a <- job$activity %||% list()
+  tab <- a$tab %||% "daily"
+  if (!tab %in% c("daily", "heatmap", "richness")) tab <- "daily"
+  p <- activity_paths(cfg)
+  if (!file.exists(file.path(processed_dir(cfg), "detections_clean.csv"))) {
+    return(list(status = "failed", message = "There are no cleaned detections yet. Run Process first."))
+  }
+  species <- as.character(unlist(a$species))
+  species <- if (length(species)) species else NULL
+  if (tab != "richness" && is.null(species)) {
+    return(list(status = "failed", message = "Choose at least one species."))
+  }
+  fail_log <- function(what) list(status = "failed", message = paste0(what, "; see the log."))
+  stamp <- format(Sys.time(), "%Y-%m-%d %H:%M")
+  pd_emit("stage", stage = "activity", label = "Making the plots")
+
+  if (tab == "daily") {
+    by <- a$by %||% "hour"
+    if (!by %in% c("hour", "day", "week", "month")) by <- "hour"
+    kind <- if (identical(a$kind, "bars")) "bars" else "density"
+    bw <- as.numeric(a$bw %||% 1)
+    relative <- isTRUE(a$relative)
+    res <- with_log_events(pam_run_stage("07_activity", pam_activity, cfg, by = by, by_site = FALSE,
+                                         species = species, write = TRUE))
+    if (res$status != "ok") return(fail_log("The activity could not be counted"))
+    act <- res$result
+    pic <- tryCatch(pam_plot_activity(act, relative = relative, kind = kind, bw = bw), error = function(e) e)
+    if (inherits(pic, "error")) return(list(status = "failed", message = conditionMessage(pic)))
+    act_clear_plots(p$plots, "daily")
+    file <- act_save_plot(act_tidy_facets(pic), act_new_path(p$plots, paste0("daily_", by, if (relative) "_relative")),
+                          n_panels = data.table::uniqueN(act$species))
+    summary <- act_species_summary(act)
+    if (by == "hour") {
+      peaks <- act_peak_hours(pam_activity_density(act, bw = bw, min_events = 10))
+      summary <- merge(summary[, .(species, n_detections)], peaks, by = "species", all.x = TRUE)[order(-n_detections)]
+    }
+    pd_emit("activity_result", tab = tab, by = by, plots = I(basename(file)), plots_dir = p$plots,
+            table = act_tidy(summary), updated = stamp, n_species = data.table::uniqueN(act$species),
+            csv = file.path(p$out, paste0("activity_", by, ".csv")), outputs_dir = p$out)
+  } else if (tab == "heatmap") {
+    pos <- function(x) if (is.null(x) || identical(x, "") || (length(x) == 1 && is.na(x))) NULL else x
+    hrs <- as.integer(unlist(a$hours)); hrs <- if (length(hrs)) hrs else NULL
+    by_site <- isTRUE(a$by_site)
+    site <- as.character(pos(a$site))
+    if (by_site && !length(site)) {
+      first <- tryCatch(sort(unique(pamline:::pam_site_master(cfg)$master$site_id))[1], error = function(e) NULL)
+      site <- as.character(first)
+    }
+    res <- with_log_events(pam_run_stage("07_activity", pam_activity_grid, cfg, species = species,
+                                         min_confidence = pos(a$min_confidence), min_date = pos(a$min_date),
+                                         max_date = pos(a$max_date), hours = hrs, by_site = by_site))
+    if (res$status != "ok") return(fail_log("The date-by-hour table could not be made"))
+    grid <- res$result
+    if (!NROW(grid)) return(list(status = "failed", message = "No recordings fall inside these dates and hours."))
+    pic <- tryCatch(pam_plot_heatmap(grid, value = if (identical(a$value, "count")) "count" else "rate",
+                                     relative = isTRUE(a$relative) && !identical(a$value, "count"),
+                                     site = if (by_site) site else NULL),
+                    error = function(e) e)
+    if (inherits(pic, "error")) return(list(status = "failed", message = conditionMessage(pic)))
+    act_clear_plots(p$plots, "heatmap")
+    file <- act_save_plot(act_tidy_facets(pic), act_new_path(p$plots, "heatmap"), n_panels = data.table::uniqueN(grid$species))
+    dir.create(p$out, recursive = TRUE, showWarnings = FALSE)
+    csv <- file.path(p$out, "activity_grid.csv")
+    data.table::fwrite(grid, csv)
+    g <- data.table::as.data.table(grid)
+    if (by_site && length(site)) g <- g[site_id == site]
+    per_hour <- g[, .(rate = sum(n_detections) / max(sum(effort_hours), 1e-9)), by = .(species, hour)]
+    summary <- g[, .(n_detections = sum(n_detections), n_dates = data.table::uniqueN(date[n_detections > 0])), by = species]
+    summary <- merge(summary, per_hour[, .(peak_hour = hour[which.max(rate)]), by = species], by = "species")[order(-n_detections)]
+    pd_emit("activity_result", tab = tab, plots = I(basename(file)), plots_dir = p$plots, table = act_tidy(summary),
+            updated = stamp, n_species = data.table::uniqueN(g$species), csv = csv, outputs_dir = p$out,
+            site = if (by_site) site else NULL)
+  } else {
+    bin_days <- as.integer(a$bin_days %||% cfg$occupancy$occasion_length_days %||% 1)
+    res <- with_log_events(pam_run_stage("07_richness", pam_richness, cfg, bin_days = bin_days,
+                                         min_events = as.integer(a$min_events %||% 1),
+                                         abundance = if (identical(a$abundance, "presence")) "presence" else "counts",
+                                         write = TRUE))
+    if (res$status != "ok") return(fail_log("Richness could not be computed"))
+    rich <- res$result
+    p1 <- tryCatch(pam_plot_richness(rich, "accumulation"), error = function(e) e)
+    p2 <- tryCatch(pam_plot_richness(rich, "sites"), error = function(e) e)
+    for (pic in list(p1, p2)) if (inherits(pic, "error")) return(list(status = "failed", message = conditionMessage(pic)))
+    act_clear_plots(p$plots, "richness")
+    f1 <- act_save_plot(p1, act_new_path(p$plots, "richness_accumulation"), width = 7, height = 4.2)
+    f2 <- act_save_plot(p2, act_new_path(p$plots, "richness_sites"), width = 7,
+                        height = min(14, max(3.5, 0.28 * NROW(rich$sites) + 1.5)))
+    keep <- intersect(c("site_id", "richness", "hill_q1", "hill_q2", "n_events", "n_occasions_surveyed", "effort_hours"), names(rich$sites))
+    pd_emit("activity_result", tab = tab, plots = I(basename(c(f1, f2))), plots_dir = p$plots,
+            table = act_tidy(rich$sites[, keep, with = FALSE]), estimates = act_tidy(rich$estimates),
+            updated = stamp, csv = file.path(p$out, "richness_sites.csv"), outputs_dir = p$out)
+  }
+  list(status = "ok")
+}
+
 # ---- scan (pamline Stage 1) and filter (Stage 2) ---------------------------
 
 # Summary of the last scan, from the files pamline wrote.
@@ -1380,6 +1646,11 @@ result <- tryCatch(
          validation_state = job_validation_state(cfg),
          validation_draw = job_validation_draw(cfg),
          validation_metrics = job_validation_metrics(cfg),
+         calibration_results = job_calibration_results(cfg),
+         calibrate = job_calibrate(cfg),
+         calibration_apply = job_calibration_apply(cfg),
+         activity_state = job_activity_state(cfg),
+         activity_run = job_activity_run(cfg),
          occupancy_build = job_occupancy_build(cfg),
          occupancy_results = job_occupancy_results(cfg),
          model_input = job_model_input(cfg),
