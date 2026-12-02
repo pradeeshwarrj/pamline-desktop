@@ -34,7 +34,11 @@ ok(length(r$of("example_created")) == 1 && status(r) == "ok", "example project m
 p <- r$of("project")[[1]]
 ok(identical(p$n_audio, 6L) || identical(p$n_audio, 6), "the project has the six example recordings", sprintf("(%s)", p$n_audio))
 root <- r$of("example_created")[[1]]$root
-ok(any(grepl("11.41", readLines(file.path(root, "metadata", "deployments.csv")), fixed = TRUE)), "the example is set in the Western Ghats")
+# pamline 1.0.0's example sits in the Anamalai hills (about 10.3 N, 76.95 E); any point in the Western Ghats will do
+dep <- utils::read.csv(file.path(root, "metadata", "deployments.csv"))
+in_ghats <- is.numeric(dep$latitude) && is.numeric(dep$longitude) && nrow(dep) > 0 &&
+  all(dep$latitude >= 8 & dep$latitude <= 21 & dep$longitude >= 73 & dep$longitude <= 78)
+ok(in_ghats, "the example is set in the Western Ghats", sprintf("(%s)", paste(sprintf("%.2f N %.2f E", dep$latitude, dep$longitude), collapse = ", ")))
 
 r2 <- run(list(job = "example_project", project = "", documents_dir = docs))
 ok(grepl("pamline example 2$", r2$of("example_created")[[1]]$root), "a second example gets its own folder")
