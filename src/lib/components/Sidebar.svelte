@@ -116,7 +116,7 @@
     <ThemeSwitch />
     {#if !inApp}
       <span class="version">{t('app.version')}</span>
-      <p class="cite"><b>{t('app.citeLabel')}</b><br />{t('app.cite', { version: '1.0.0' })}</p>
+      <p class="cite"><b>{t('app.citeLabel')}</b><br />{t('app.cite', { version: '1.1.0' })}</p>
     {:else}
       {#if appInfo.runtimeFound === false}
         <span class="version warn" title={appInfo.runtimeMessage}>{t('app.runtimeMissing')}</span>
@@ -124,7 +124,7 @@
       <span class="version">
         {t('app.versionLine', { app: appInfo.app || '–' })}{appInfo.pamline ? ` · pamline ${appInfo.pamline}` : ''}
       </span>
-      <p class="cite"><b>{t('app.citeLabel')}</b><br />{t('app.cite', { version: appInfo.app || '1.0.0' })}</p>
+      <p class="cite"><b>{t('app.citeLabel')}</b><br />{t('app.cite', { version: appInfo.app || '1.1.0' })}</p>
       <button class="link" onclick={() => saveDiagnostics(project.folder, { title: t('app.diagnosticsTitle'), kind: t('app.textFiles') })}
         disabled={appInfo.diagnosticsBusy}>
         {appInfo.diagnosticsBusy ? t('app.diagnosticsBusy') : t('app.diagnostics')}

@@ -8,7 +8,8 @@
   import Button from './Button.svelte';
   import SpeciesPicker from './SpeciesPicker.svelte';
   import { project } from '$lib/backend/project.svelte';
-  import { location, loadLocation, findSpecies, useList, removeList } from '$lib/backend/location.svelte';
+  import ProgressBar from './ProgressBar.svelte';
+  import { location, loadLocation, findSpecies, useList, removeList, downloadLocationModel, stopLocationDownload } from '$lib/backend/location.svelte';
   import { t } from '$lib/i18n';
 
   const info = $derived(location.info);
@@ -58,7 +59,9 @@
   const monthsOk = $derived(wholeYear || months.length > 0);
   const sitesOk = $derived(mode !== 'sites' || (info?.n_places ?? 0) > 0);
   const valid = $derived(placeOk && thresholdOk && monthsOk && sitesOk);
-  const busy = $derived(location.status === 'finding' || location.status === 'saving');
+  const busy = $derived(location.status === 'finding' || location.status === 'saving' || location.downloading);
+  const mb = (b: number) => (b / 1024 / 1024).toFixed(1);
+  const percent = $derived(location.total ? (location.done / location.total) * 100 : 0);
 
   const pickerRows = $derived(
     location.rows.map((r) => ({ scientific_name: r.scientific_name, common_name: r.common_name, events: r.probability }))
@@ -154,12 +157,30 @@
       </label>
     </div>
 
-    {#if info && !info.model_ready}<p class="muted">{t('location.modelNeeded', { mb: info.model_mb })}</p>{/if}
+    {#if info && !info.model_ready}
+      <div class="download">
+        {#if location.downloading}
+          <ProgressBar percent={location.phase === 'extract' ? 100 : percent} label={t('location.downloading')} />
+          <div class="actions">
+            <span class="muted">
+              {location.phase === 'extract' ? t('location.unpacking') : t('location.downloadingOf', { done: mb(location.done), total: mb(location.total) })}
+            </span>
+            <Button size="sm" onclick={stopLocationDownload}>{t('location.cancelDownload')}</Button>
+          </div>
+        {:else}
+          <p class="muted">{t('location.modelNeeded', { mb: info.model_mb })}</p>
+          <div class="actions">
+            <Button variant="primary" onclick={() => downloadLocationModel(project.folder)} disabled={busy || !project.folder}>
+              {location.downloadMessage ? t('location.downloadAgain') : t('location.download')}
+            </Button>
+          </div>
+          {#if location.downloadMessage}<p class="problem">{location.downloadMessage}</p>{/if}
+        {/if}
+      </div>
+    {/if}
     <div class="actions">
-      <Button variant="primary" onclick={find} disabled={!valid || busy || !project.folder}>
-        {location.status === 'finding'
-          ? (info?.model_ready ? t('location.finding') : t('location.findingFirst'))
-          : t('location.find')}
+      <Button variant="primary" onclick={find} disabled={!valid || busy || !project.folder || (!!info && !info.model_ready)}>
+        {location.status === 'finding' ? t('location.finding') : t('location.find')}
       </Button>
     </div>
     {#if location.message}<p class="problem">{location.message}</p>{/if}
@@ -224,6 +245,9 @@
     border-radius: var(--radius-pill); cursor: pointer; color: var(--muted); }
   .chip.on { background: var(--accent-tint); color: var(--accent-ink); border-color: transparent; font-weight: var(--weight-semibold); }
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-2); }
+  .download { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-lg); background: var(--soft); }
+  .download .actions { margin-top: 0; }
   .results { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-3); }
   .found { margin: 0; font-weight: var(--weight-semibold); }
   .current { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-3); font-size: var(--text-sm);

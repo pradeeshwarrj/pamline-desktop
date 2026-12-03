@@ -5,7 +5,7 @@
 #
 # job.json (written by the app):
 #   {
-#     "job": "inspect" | "project_create" | "config_save" | "config_save_as" | "model_info" | "model_download" | "diagnostics" | "example_project" | "std_state" | "std_plan" | "standardize" | "scan" | "scan_results" | "check_deployments" | "calibration_results" | "calibrate" | "calibration_apply" | "activity_state" | "activity_run" | "export_state" | "export_run" | "location_state" | "location_find" | "location_apply" | "filter_info" | "filter" |
+#     "job": "inspect" | "project_create" | "config_save" | "config_save_as" | "model_info" | "model_download" | "diagnostics" | "example_project" | "std_state" | "std_plan" | "standardize" | "scan" | "scan_results" | "check_deployments" | "calibration_results" | "calibrate" | "calibration_apply" | "activity_state" | "activity_run" | "export_state" | "export_run" | "location_state" | "location_download" | "location_find" | "location_apply" | "filter_info" | "filter" |
 #            "detect" | "process" | "process_results" |
 #            "validation_state" | "validation_draw" | "validation_metrics" |
 #            "occupancy_build" | "occupancy_results" | "model_input" |
@@ -1755,6 +1755,31 @@ job_location_state <- function(cfg) {
   list(status = "ok")
 }
 
+# Download BirdNET's location model with a progress bar (download_location_model.py, run in
+# the bundled Python; it resumes after a dropped connection) and put it where pamline looks.
+job_location_download <- function(cfg) {
+  runtime <- if (length(job$runtime) == 1 && nzchar(job$runtime)) job$runtime else Sys.getenv("CONDA_PREFIX")
+  python <- if (.Platform$OS.type == "windows") file.path(runtime, "python.exe") else file.path(runtime, "bin", "python")
+  if (!file.exists(python)) return(list(status = "failed", message = paste("The bundled Python was not found:", python)))
+  problem <- NULL
+  relay <- function(line, proc) {
+    cat(line, "\n", sep = "")                      # progress lines already use the app's protocol
+    flush(stdout())
+    if (grepl('"type": "download_failed"', line, fixed = TRUE)) {
+      problem <<- tryCatch(jsonlite::fromJSON(sub("^@@PAM ", "", line))$message, error = function(e) line)
+    }
+  }
+  args <- c("-u", file.path(bridge_dir, "download_location_model.py"), "--dest", location_model_dir())
+  res <- tryCatch(
+    processx::run(python, args, error_on_status = FALSE, stderr_to_stdout = TRUE,
+                  stdout_line_callback = relay, echo_cmd = FALSE),
+    error = function(e) list(status = 1L, error = conditionMessage(e)))
+  if (!identical(res$status, 0L)) {
+    return(list(status = "failed", message = problem %||% res$error %||% "The location model could not be downloaded."))
+  }
+  job_location_state(cfg)
+}
+
 job_location_find <- function(cfg) {
   if (!location_has_pamline()) {
     return(list(status = "failed", message = "This needs a newer pamline than the one inside this version of the app."))
@@ -1871,6 +1896,7 @@ result <- tryCatch(
          export_state = job_export_state(cfg),
          export_run = job_export_run(cfg),
          location_state = job_location_state(cfg),
+         location_download = job_location_download(cfg),
          location_find = job_location_find(cfg),
          location_apply = job_location_apply(cfg),
          occupancy_build = job_occupancy_build(cfg),

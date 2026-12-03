@@ -128,7 +128,10 @@ jobs:
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v__VERSION__' }}
           releaseName: "pamline __VERSION__"
           releaseBody: |
-            pamline Desktop 1.0.0, the first stable release, for pamline 1.0.0.
+            pamline Desktop 1.1.0, for pamline 1.1.0: a species list for your
+            study area, sort and filter menus in every table, and a species
+            chooser in the Validate step. The analysis engine is rebuilt, so
+            the first start sets it up again.
             Install, then start pamline. The first start sets up the analysis
             engine once (1-5 minutes, no internet needed).
             Please cite pamline (and BirdNET) when you use it: see "Citing"

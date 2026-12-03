@@ -27,7 +27,7 @@ export interface JobSpec {
     | 'occupancy_build' | 'occupancy_results' | 'model_input'
     | 'soundscape' | 'soundscape_results' | 'soundscape_vis'
     | 'report_preview' | 'report' | 'config_save'
-    | 'scan' | 'scan_results' | 'check_deployments' | 'calibration_results' | 'calibrate' | 'calibration_apply' | 'activity_state' | 'activity_run' | 'export_state' | 'export_run' | 'location_state' | 'location_find' | 'location_apply' | 'filter_info' | 'filter'
+    | 'scan' | 'scan_results' | 'check_deployments' | 'calibration_results' | 'calibrate' | 'calibration_apply' | 'activity_state' | 'activity_run' | 'export_state' | 'export_run' | 'location_state' | 'location_download' | 'location_find' | 'location_apply' | 'filter_info' | 'filter'
     | 'std_state' | 'std_plan' | 'standardize'
     | 'project_create' | 'config_save_as' | 'model_info' | 'model_download'
     | 'diagnostics' | 'example_project';

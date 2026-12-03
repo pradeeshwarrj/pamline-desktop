@@ -25,8 +25,10 @@ activity and richness, and write reports and data packages.
 Bio, H, M, NDSI), with 24-hour diel profiles, day and night box plots and an HTML
 report.
 
-**Version 1.0.0** is the first stable release. It matches pamline 1.0.0, also the
-first stable release. See [CHANGELOG.md](CHANGELOG.md) for what is new, and
+**Version 1.1.0** matches pamline 1.1.0. It adds a species list for your study
+area (BirdNET's location model), a menu in every table column to sort and filter,
+and a species chooser in the Validate step. Version 1.0.0 was the first stable
+release. See [CHANGELOG.md](CHANGELOG.md) for what is new, and
 [How to cite](#citing-pamline-desktop-pamline-and-birdnet) if you use it in your
 work.
 
@@ -320,7 +322,7 @@ If you ran the BirdNET detection step, please also cite BirdNET:
 To cite the app itself, use the "Cite this repository" button on GitHub (it reads
 [`CITATION.cff`](CITATION.cff)), or:
 
-> Pradeeshwar, R. J. and Babu, S. (2026). *pamline Desktop* (version 1.0.0)
+> Pradeeshwar, R. J. and Babu, S. (2026). *pamline Desktop* (version 1.1.0)
 > [Computer software]. <https://github.com/pradeeshwarrj/pamline-desktop>
 
 In your methods, please also name the versions you used (**Save diagnostics**

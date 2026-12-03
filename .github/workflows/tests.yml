@@ -108,3 +108,4 @@ jobs:
           Rscript bridge/tests/test_activity_plots.R
           Rscript bridge/tests/test_soundscape_plots.R
           python bridge/tests/test_fetch_file.py
+          python bridge/tests/test_download_location_model.py

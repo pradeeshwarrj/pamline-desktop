@@ -5,7 +5,7 @@
  * (metadata/species_list.csv, processing: species_list_file), and Process keeps only
  * those species.
  */
-import { runJob, failureMessage, type JobEvent } from './tauri';
+import { runJob, stopJob, failureMessage, type JobEvent } from './tauri';
 import { saveChanges } from './settings.svelte';
 
 export interface LocationInfo {
@@ -62,10 +62,56 @@ export const location = $state({
   result: null as LocationResult | null,
   query: null as LocationQuery | null,
   message: '',
-  saved: ''
+  saved: '',
+  /** the location model's download (like BirdNET's own model on the Project step) */
+  downloading: false,
+  phase: '' as '' | 'download' | 'extract' | 'done',
+  done: 0,
+  total: 0,
+  downloadMessage: '',
+  downloadId: ''
 });
 
-const busy = () => location.status === 'finding' || location.status === 'saving';
+const busy = () => location.status === 'finding' || location.status === 'saving' || location.downloading;
+
+/** Download BirdNET's location model once (shared by all projects), with progress. */
+export async function downloadLocationModel(project: string) {
+  if (!project || busy()) return;
+  Object.assign(location, { downloading: true, phase: 'download', done: 0, total: 0, downloadMessage: '', downloadId: '' });
+  try {
+    const events = await runJob(
+      { job: 'location_download', project },
+      (e) => {
+        if (e.type === 'download') {
+          location.phase = e.phase as typeof location.phase;
+          if (e.phase === 'download') {
+            location.done = Number(e.done ?? 0);
+            location.total = Number(e.total ?? 0);
+          }
+        }
+      },
+      (id) => (location.downloadId = id)
+    );
+    const state = events.find((e) => e.type === 'location_state');
+    const finished = events.find((e) => e.type === 'finished');
+    const exit = events.find((e) => e.type === 'exit');
+    if (state) location.info = state as unknown as LocationInfo;
+    if (!(finished?.status === 'ok' && location.info?.model_ready) && !exit?.stopped) {
+      location.downloadMessage = failureMessage(events, 'The location model could not be downloaded.');
+    }
+  } catch (e) {
+    location.downloadMessage = String(e);
+  } finally {
+    location.downloading = false;
+    location.phase = '';
+    location.downloadId = '';
+  }
+}
+
+/** Cancel a running download; the part that was received is kept and the next try carries on from it. */
+export async function stopLocationDownload() {
+  if (location.downloadId) await stopJob(location.downloadId);
+}
 
 /** Whether the engine can make the list, the model and the places, and the list in use (fast). */
 export async function loadLocation(project: string) {
