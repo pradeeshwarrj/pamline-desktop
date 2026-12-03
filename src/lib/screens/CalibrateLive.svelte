@@ -7,6 +7,8 @@
   import Badge from '$lib/components/Badge.svelte';
   import StatTile from '$lib/components/StatTile.svelte';
   import Pills from '$lib/components/Pills.svelte';
+  import DataTable from '$lib/components/DataTable.svelte';
+  import type { Column } from '$lib/table';
   import { showFolder } from '$lib/backend/tauri';
   import { project, refreshProject } from '$lib/backend/project.svelte';
   import { detectJob, isActive } from '$lib/backend/detect.svelte';
@@ -130,6 +132,24 @@
     return label === key ? m : label;
   };
   const methodPalette = (m: string) => (m === 'logistic' ? 'mint' : m === 'pooled' ? 'butter' : 'peach');
+  // Columns of the two tables. Each sorts and filters by its number (not by the text drawn in the cell).
+  const reviewCols = $derived<Column<CalReviewSpecies>[]>([
+    { key: 'species', label: t('calibrate.colSpecies'), type: 'text', value: (r) => r.scientific_name },
+    { key: 'correct', label: t('calibrate.colCorrect'), type: 'number', align: 'end', value: (r) => r.n_correct },
+    { key: 'incorrect', label: t('calibrate.colIncorrect'), type: 'number', align: 'end', value: (r) => r.n_incorrect },
+    { key: 'unsure', label: t('calibrate.colUnsure'), type: 'number', align: 'end', value: (r) => r.n_unsure },
+    { key: 'enough', label: t('calibrate.colEnough'), type: 'boolean', value: (r) => isReady(r) }
+  ]);
+  const thresholdCols = $derived<Column<CalThreshold>[]>([
+    { key: 'species', label: t('calibrate.colSpecies'), type: 'text', value: (r) => r.scientific_name },
+    { key: 'threshold', label: t('calibrate.colThreshold'), type: 'number', align: 'end', fit: true, value: (r) => r.threshold },
+    { key: 'how', label: t('calibrate.colHow'), type: 'text', fit: true, value: (r) => methodLabel(r.method) },
+    // shown as a percent, so it sorts and filters as one (type 90, not 0.9)
+    { key: 'expected', label: t('calibrate.colExpected'), type: 'number', align: 'end', fit: true, value: (r) => (r.precision_est == null ? null : Number((r.precision_est * 100).toFixed(4))) },
+    { key: 'reviewed', label: t('calibrate.colReviewed'), type: 'number', align: 'end', fit: true, value: (r) => r.n_judged ?? 0 },
+    { key: 'auc', label: t('calibrate.colAuc'), type: 'number', align: 'end', fit: true, hideBelow: 800, value: (r) => r.auc },
+    { key: 'note', label: t('calibrate.colNote'), type: 'text', hideBelow: 800, value: (r) => noteFor(r) }
+  ]);
   const plotName = (file: string) => {
     const base = file.replace(/[.]png$/, '');
     return base === 'ALL' ? t('calibrate.pooledPlot') : base.replace(/_/g, ' ');
@@ -150,29 +170,17 @@
         <StatTile value={review.n_species} label={t('calibrate.speciesReviewed')} palette="sky" />
         <StatTile value={nReady} label={t('calibrate.speciesReady')} palette="sage" />
       </div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>{t('calibrate.colSpecies')}</th>
-              <th class="num">{t('calibrate.colCorrect')}</th><th class="num">{t('calibrate.colIncorrect')}</th><th class="num">{t('calibrate.colUnsure')}</th>
-              <th>{t('calibrate.colEnough')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each reviewRows as sp (sp.scientific_name)}
-              <tr>
-                <td class="species"><i>{sp.scientific_name}</i></td>
-                <td class="num">{sp.n_correct}</td><td class="num">{sp.n_incorrect}</td><td class="num">{sp.n_unsure}</td>
-                <td>
-                  {#if isReady(sp)}<Badge palette="mint">{t('calibrate.yes')}</Badge>
-                  {:else}<span class="muted">{missing(sp)}</span>{/if}
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
+      <DataTable columns={reviewCols} rows={reviewRows} rowKey={(sp) => sp.scientific_name} maxHeight={420} valign="top">
+        {#snippet cell(sp, c, v)}
+          {#if c.key === 'species'}
+            <div class="species"><i>{sp.scientific_name}</i></div>
+          {:else if c.key === 'enough'}
+            {#if v}<Badge palette="mint">{t('calibrate.yes')}</Badge>{:else}<span class="muted">{missing(sp)}</span>{/if}
+          {:else}
+            {v}
+          {/if}
+        {/snippet}
+      </DataTable>
     {:else}
       <p class="muted">{t('calibrate.nothingYet')}</p>
       <div><Button variant="primary" href="/validate">{t('calibrate.goValidate')}</Button></div>
@@ -245,36 +253,29 @@
           </button>
         {/each}
       </div>
-      <div class="table-wrap results">
-        <table>
-          <thead>
-            <tr>
-              <th>{t('calibrate.colSpecies')}</th><th class="fit num">{t('calibrate.colThreshold')}</th><th class="fit">{t('calibrate.colHow')}</th>
-              <th class="fit num">{t('calibrate.colExpected')}</th><th class="fit num">{t('calibrate.colReviewed')}</th>
-              <th class="fit num hide-narrow">{t('calibrate.colAuc')}</th><th class="hide-narrow">{t('calibrate.colNote')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each shownRows as r (r.scientific_name)}
-              <tr>
-                <td class="species">
-                  <i>{r.scientific_name}</i>
-                  <div class="note-inline">{noteFor(r)}</div>
-                </td>
-                <td class="fit num">
-                  <b>{num(r.threshold)}</b>
-                  {#if r.ci_low != null && r.ci_high != null}<div class="ci">{num(r.ci_low)}–{num(r.ci_high)}</div>{/if}
-                </td>
-                <td class="fit"><Badge palette={methodPalette(r.method)}>{methodLabel(r.method)}</Badge></td>
-                <td class="fit num">{pct(r.precision_est)}</td>
-                <td class="fit num">{r.n_judged ?? 0}<div class="ci">{r.n_correct ?? 0} / {r.n_incorrect ?? 0}</div></td>
-                <td class="fit num hide-narrow">{num(r.auc)}</td>
-                <td class="note hide-narrow">{noteFor(r)}</td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
+      <DataTable columns={thresholdCols} rows={shownRows} rowKey={(r) => r.scientific_name} maxHeight={520} valign="top">
+        {#snippet cell(r, c)}
+          {#if c.key === 'species'}
+            <div class="species">
+              <i>{r.scientific_name}</i>
+              <div class="note-inline">{noteFor(r)}</div>
+            </div>
+          {:else if c.key === 'threshold'}
+            <b>{num(r.threshold)}</b>
+            {#if r.ci_low != null && r.ci_high != null}<div class="ci">{num(r.ci_low)}–{num(r.ci_high)}</div>{/if}
+          {:else if c.key === 'how'}
+            <Badge palette={methodPalette(r.method)}>{methodLabel(r.method)}</Badge>
+          {:else if c.key === 'expected'}
+            {pct(r.precision_est)}
+          {:else if c.key === 'reviewed'}
+            {r.n_judged ?? 0}<div class="ci">{r.n_correct ?? 0} / {r.n_incorrect ?? 0}</div>
+          {:else if c.key === 'auc'}
+            {num(r.auc)}
+          {:else}
+            <span class="note">{noteFor(r)}</span>
+          {/if}
+        {/snippet}
+      </DataTable>
     </Card>
 
     <Card title={t('calibrate.applyTitle')} hint={t('calibrate.applyHint')}>
@@ -316,20 +317,12 @@
   details { margin-top: var(--space-2); }
   summary { cursor: pointer; font-size: var(--text-sm); color: var(--muted); }
   .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--space-3); margin-top: var(--space-2); }
-  /* Tables never scroll sideways: long text wraps, and only the short columns stay on one line. */
-  .table-wrap { container-type: inline-size; overflow-x: auto; overflow-y: auto; max-height: 420px; }
-  table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); table-layout: auto; }
-  th, td { text-align: left; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { color: var(--muted); font-weight: var(--weight-medium); position: sticky; top: 0; background: var(--surface); z-index: 1; }
-  .num { text-align: right; font-variant-numeric: tabular-nums; }
-  th.num { text-align: right; }
-  .fit { width: 1%; white-space: nowrap; }
-  th.fit { white-space: normal; min-width: 64px; }
+  /* The tables never scroll sideways: long text wraps, only the short columns stay on one line, and below
+     800 px the AUC and Note columns go (see hideBelow) and the note shows under the species. */
   .species { overflow-wrap: anywhere; min-width: 160px; }
   .ci { font-size: var(--text-xs); color: var(--muted); }
   .note { font-size: var(--text-xs); color: var(--muted); white-space: normal; overflow-wrap: anywhere; min-width: 180px; }
   .note-inline { display: none; font-size: var(--text-xs); color: var(--muted); margin-top: 2px; font-style: normal; }
-  .results { max-height: 520px; }
   .filters { display: flex; flex-wrap: wrap; gap: var(--space-2); }
   .chip { border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 999px;
     padding: 4px 12px; font-size: var(--text-sm); cursor: pointer; }
@@ -337,7 +330,6 @@
   .count { opacity: 0.7; margin-left: 4px; }
   /* when the table itself is narrow: drop AUC and the Note column, and show the note under the species */
   @container (max-width: 800px) {
-    .hide-narrow { display: none; }
     .note-inline { display: block; }
   }
   .plots { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-4); }

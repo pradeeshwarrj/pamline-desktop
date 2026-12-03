@@ -308,7 +308,7 @@ you use pamline Desktop in your work (this is the same text that
 `citation("pamline")` prints in R):
 
 > Pradeeshwar, R. J. and Babu, S. (2026). *pamline: End-to-End
-> Passive Acoustic Monitoring Workflow*. R package version 1.0.0.
+> Passive Acoustic Monitoring Workflow*. R package version 1.1.0.
 > <https://pradeeshwarrj.github.io/pamline/>
 
 If you ran the BirdNET detection step, please also cite BirdNET:

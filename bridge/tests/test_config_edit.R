@@ -54,6 +54,14 @@ ok(identical(parse(out)$processing$species_whitelist, list()), "block list repla
 ok(parse(out)$processing$min_confidence == 0.5, "setting after the list kept")
 out <- pd_yaml_set(cfg_text, "processing", "species_whitelist", list("Gracula religiosa"))
 ok(identical(parse(out)$processing$species_whitelist, "Gracula religiosa"), "one-item list")
+# the species list file: a key that older settings files do not have is added to its section, then replaced and removed
+out <- pd_yaml_set(cfg_text, "processing", "species_list_file", "metadata/species_list.csv")
+ok(identical(parse(out)$processing$species_list_file, "metadata/species_list.csv"), "species list file added to a file that had none")
+ok(identical(parse(out)$processing$species_whitelist, list("Psittacula columboides", "Ocyceros griseus")) ||
+     identical(unlist(parse(out)$processing$species_whitelist), c("Psittacula columboides", "Ocyceros griseus")), "the other species lists are untouched")
+ok(parse(out)$report$title == "PAM # Report", "later sections are untouched")
+out2 <- pd_yaml_set(out, "processing", "species_list_file", NULL)
+ok(is.null(parse(out2)$processing$species_list_file), "species list file removed again (null)")
 
 # 5. booleans and null
 out <- pd_yaml_set(cfg_text, "birdnet", "chunk_size", NULL)

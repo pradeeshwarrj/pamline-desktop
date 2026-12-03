@@ -6,6 +6,8 @@
   import Spectrogram from '$lib/components/Spectrogram.svelte';
   import Button from '$lib/components/Button.svelte';
   import Icon from '$lib/components/Icon.svelte';
+  import SpeciesBar from '$lib/components/SpeciesBar.svelte';
+  import type { SpeciesEntry } from '$lib/validateSpecies';
   import { validate as v } from '$lib/mock/demo';
   import { accentStyle, type Palette } from '$lib/config/stages';
   import { t } from '$lib/i18n';
@@ -17,6 +19,15 @@
     { id: 'wrong', key: '2', palette: 'peach' },
     { id: 'unsure', key: '3' }
   ];
+
+  // the species bar, with made-up numbers (it does not change the demo clip)
+  const speciesEntries: SpeciesEntry[] = [
+    { scientific_name: 'Acridotheres tristis', common_name: 'Common Myna', total: 20, checked: 20, open: 0 },
+    { scientific_name: 'Ocyceros griseus', common_name: 'Malabar Gray Hornbill', total: 18, checked: 3, open: 15 },
+    { scientific_name: 'Psittacula columboides', common_name: 'Malabar Parakeet', total: 30, checked: 12, open: 18 },
+    { scientific_name: 'Gracula indica', common_name: 'Southern Hill Myna', total: 24, checked: 9, open: 15 }
+  ];
+  let chosenSpecies = $state('');
 
   let verdict = $state<Verdict | null>(null);
   let playing = $state(false);
@@ -48,6 +59,9 @@
     </div>
   {/snippet}
 </PageHeader>
+
+<SpeciesBar entries={speciesEntries} selected={chosenSpecies} onselect={(s) => (chosenSpecies = s)}
+  onprevious={() => (chosenSpecies = '')} onnext={() => (chosenSpecies = '')} />
 
 <div class="layout">
   <div class="main">

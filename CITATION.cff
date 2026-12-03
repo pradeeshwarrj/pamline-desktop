@@ -23,7 +23,7 @@ keywords:
 references:
   - type: software
     title: "pamline: End-to-End Passive Acoustic Monitoring Workflow"
-    version: 1.0.0
+    version: 1.1.0
     year: 2026
     url: "https://pradeeshwarrj.github.io/pamline/"
     repository-code: "https://github.com/pradeeshwarrj/pamline"

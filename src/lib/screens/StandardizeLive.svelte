@@ -15,6 +15,8 @@
   import ProgressBar from '$lib/components/ProgressBar.svelte';
   import SaveBar from '$lib/components/SaveBar.svelte';
   import LongJobPanel from '$lib/components/LongJobPanel.svelte';
+  import DataTable from '$lib/components/DataTable.svelte';
+  import type { Column } from '$lib/table';
   import { pickFolder, showFolder, freeSpace } from '$lib/backend/tauri';
   import { project, refreshProject } from '$lib/backend/project.svelte';
   import { settings, syncDraft, changedSettings, id } from '$lib/backend/settings.svelte';
@@ -98,6 +100,19 @@
   const gb = (x: number) => (x >= 1024 ? `${(x / 1024).toFixed(1)} TB` : `${x.toFixed(1)} GB`);
   const tooSmall = $derived(freeGb !== null && plan?.raw_gb != null && freeGb < plan.raw_gb);
   const n = (x: number | undefined) => (x ?? 0).toLocaleString();
+
+  // the "from, to" preview and the list of files set aside (the arrow column has no menu)
+  const shortTo = (to: string) => to.split(/[\\/]/).slice(-2).join('/');
+  const exampleCols = $derived<Column<{ from: string; to: string }>[]>([
+    { key: 'from', label: t('standardize.from'), type: 'text', nowrap: true },
+    { key: 'arrow', label: '', type: 'text', menu: false, fit: true, value: () => '→' },
+    { key: 'to', label: t('standardize.to'), type: 'text', nowrap: true, value: (ex) => shortTo(ex.to) }
+  ]);
+  const problemCols = $derived<Column<{ file: string; category: string; message: string }>[]>([
+    { key: 'file', label: t('standardize.file'), type: 'text', nowrap: true },
+    { key: 'what', label: t('standardize.what'), type: 'text', nowrap: true, value: (p) => t(`standardize.categories.${p.category}`) },
+    { key: 'why', label: t('standardize.why'), type: 'text', nowrap: true, value: (p) => p.message }
+  ]);
   let showProblems = $state(false);
   let showLog = $state(false);
 </script>
@@ -230,16 +245,11 @@
       <Card title={t('standardize.planTitle')}
         hint={t('standardize.planHint', { convert: n(plan.n_convert), copy: n(plan.n_copy) })}>
         {#if plan.examples?.length}
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th>{t('standardize.from')}</th><th></th><th>{t('standardize.to')}</th></tr></thead>
-              <tbody>
-                {#each plan.examples as ex, i (i)}
-                  <tr><td class="mono">{ex.from}</td><td class="arrow">→</td><td class="mono">{ex.to.split(/[\\/]/).slice(-2).join('/')}</td></tr>
-                {/each}
-              </tbody>
-            </table>
-          </div>
+          <DataTable columns={exampleCols} rows={plan.examples} maxHeight={360}>
+            {#snippet cell(_ex, c, v)}
+              {#if c.key === 'arrow'}<span class="arrow">→</span>{:else}<span class="mono">{v}</span>{/if}
+            {/snippet}
+          </DataTable>
         {/if}
         {#if plan.per_grid?.length}
           <div class="chips">
@@ -251,16 +261,11 @@
             {showProblems ? t('standardize.hideSetAside') : t('standardize.showSetAside', { n: n(plan.problems.length) })}
           </Button></div>
           {#if showProblems}
-            <div class="table-wrap">
-              <table>
-                <thead><tr><th>{t('standardize.file')}</th><th>{t('standardize.what')}</th><th>{t('standardize.why')}</th></tr></thead>
-                <tbody>
-                  {#each plan.problems as p, i (i)}
-                    <tr><td class="mono">{p.file}</td><td>{t(`standardize.categories.${p.category}`)}</td><td>{p.message}</td></tr>
-                  {/each}
-                </tbody>
-              </table>
-            </div>
+            <DataTable columns={problemCols} rows={plan.problems} maxHeight={360}>
+              {#snippet cell(_p, c, v)}
+                {#if c.key === 'file'}<span class="mono">{v}</span>{:else}{v}{/if}
+              {/snippet}
+            </DataTable>
           {/if}
         {/if}
       </Card>
@@ -319,11 +324,7 @@
   dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: var(--space-2) var(--space-6); font-size: var(--text-sm); }
   dt { color: var(--muted); }
   dd { margin: 0; overflow-wrap: anywhere; }
-  .table-wrap { overflow-x: auto; max-height: 360px; }
-  table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
-  th, td { text-align: left; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); white-space: nowrap; }
-  th { color: var(--muted); font-weight: var(--weight-medium); position: sticky; top: 0; background: var(--surface); }
-  .arrow { color: var(--muted); width: 1%; }
+  .arrow { color: var(--muted); }
   .log { margin: 0; max-height: 280px; overflow: auto; padding: var(--space-3); border-radius: var(--radius-md);
     background: var(--soft); font-family: var(--font-mono); font-size: var(--text-xs); white-space: pre-wrap; }
 </style>

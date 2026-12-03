@@ -10,6 +10,8 @@
   import { stdJob } from '$lib/backend/standardize.svelte';
   import LongJobPanel from '$lib/components/LongJobPanel.svelte';
   import Icon from '$lib/components/Icon.svelte';
+  import DataTable from '$lib/components/DataTable.svelte';
+  import type { Column } from '$lib/table';
   import { soundscape, syncSoundscape, runSoundscape, asList,
     soundscapeJob, stopSoundscape, soundscapeMinutesLeft, soundscapeMinutesElapsed } from '$lib/backend/soundscape.svelte';
   import { t } from '$lib/i18n';
@@ -35,6 +37,13 @@
   const running = $derived(computing || soundscape.status === 'running');
   const detecting = $derived(isActive(detectJob.status) || isActive(stdJob.status));
   const columns = $derived(info?.diel?.length ? Object.keys(info.diel[0]).filter((c) => c.endsWith('_mean')) : []);
+  type DielRow = Record<string, string | number | null>;
+  // site and phase are text; every index is a number (empty when pamline could not compute it)
+  const dielCols = $derived<Column<DielRow>[]>([
+    { key: 'grid', label: t('soundscape.site'), type: 'text' },
+    { key: 'diel_phase', label: t('soundscape.phase'), type: 'text' },
+    ...columns.map((c): Column<DielRow> => ({ key: c, label: c.replace(/_mean$/, '').toUpperCase(), type: 'number', align: 'end' }))
+  ]);
 </script>
 
 <PageHeader stage="soundscape" title={t('soundscape.title')} intro={t('soundscape.intro')} />
@@ -85,24 +94,9 @@
 
   {#if info?.available && info.diel}
     <Card title={t('soundscape.resultsTitle')} hint={t('soundscape.resultsHint')}>
-      <div class="scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>{t('soundscape.site')}</th><th>{t('soundscape.phase')}</th>
-              {#each columns as c (c)}<th class="num">{c.replace(/_mean$/, '').toUpperCase()}</th>{/each}
-            </tr>
-          </thead>
-          <tbody>
-            {#each info.diel as row (row.grid + '/' + row.diel_phase)}
-              <tr>
-                <td>{row.grid}</td><td>{row.diel_phase}</td>
-                {#each columns as c (c)}<td class="num">{row[c] ?? '–'}</td>{/each}
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
+      <DataTable columns={dielCols} rows={info.diel} rowKey={(row) => `${row.grid}/${row.diel_phase}`}>
+        {#snippet cell(_row, _c, v)}{v ?? '–'}{/snippet}
+      </DataTable>
       <p class="muted">{t('soundscape.next')}</p>
       <p class="muted mono">{t('soundscape.files')}: {asList(info.files).join(' · ')}</p>
     </Card>
@@ -118,8 +112,4 @@
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-2); }
   .muted { font-size: var(--text-sm); color: var(--muted); margin: 0; }
   .problem { margin: 0; color: var(--rose-ink); font-weight: var(--weight-semibold); font-size: var(--text-sm); }
-  .scroll { overflow-x: auto; }
-  table { border-collapse: collapse; font-size: var(--text-sm); width: 100%; }
-  th, td { padding: var(--space-2) var(--space-3); text-align: left; border-bottom: 1px solid var(--line); }
-  .num { text-align: right; font-variant-numeric: tabular-nums; }
 </style>

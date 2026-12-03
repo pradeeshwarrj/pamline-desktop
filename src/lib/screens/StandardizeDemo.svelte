@@ -6,15 +6,22 @@
   import Button from '$lib/components/Button.svelte';
   import Pills from '$lib/components/Pills.svelte';
   import Icon from '$lib/components/Icon.svelte';
+  import DataTable from '$lib/components/DataTable.svelte';
+  import type { Column } from '$lib/table';
   import { t } from '$lib/i18n';
 
   let format = $state<'flac' | 'wav'>('flac');
   let rate = $state(48000);
   let channels = $state(1);
   const examples = [
-    ['MEMO_20260405_182425.WAV', 'G0059/G0059_20260405_182425.flac'],
-    ['MEMO_20260405_192425.WAV', 'G0059/G0059_20260405_192425.flac'],
-    ['MEMO_20260406_060000.WAV', 'G0263/G0263_20260406_060000.flac']
+    { from: 'MEMO_20260405_182425.WAV', to: 'G0059/G0059_20260405_182425.flac' },
+    { from: 'MEMO_20260405_192425.WAV', to: 'G0059/G0059_20260405_192425.flac' },
+    { from: 'MEMO_20260406_060000.WAV', to: 'G0263/G0263_20260406_060000.flac' }
+  ];
+  const exampleCols: Column<(typeof examples)[number]>[] = [
+    { key: 'from', label: t('standardize.from'), type: 'text' },
+    { key: 'arrow', label: '', type: 'text', menu: false, fit: true, value: () => '→' },
+    { key: 'to', label: t('standardize.to'), type: 'text' }
   ];
 </script>
 
@@ -43,16 +50,15 @@
   <StatTile value={2} label={t('standardize.corrupt')} palette="peach" />
 </div>
 <Card title={t('standardize.planTitle')} hint={t('standardize.planHint', { convert: '12,480', copy: 0 })}>
-  <table>
-    <thead><tr><th>{t('standardize.from')}</th><th></th><th>{t('standardize.to')}</th></tr></thead>
-    <tbody>{#each examples as [a, b] (a)}<tr><td class="mono">{a}</td><td>→</td><td class="mono">{b}</td></tr>{/each}</tbody>
-  </table>
+  <DataTable columns={exampleCols} rows={examples}>
+    {#snippet cell(_row, c, v)}
+      {#if c.key === 'arrow'}<span class="arrow">→</span>{:else}<span class="mono">{v}</span>{/if}
+    {/snippet}
+  </DataTable>
   <div><Button variant="primary" size="lg"><Icon name="play" size={14} /> {t('standardize.start', { n: '12,480' })}</Button></div>
 </Card>
 
 <style>
   .sub { font-size: var(--text-sm); color: var(--muted); margin-top: var(--space-1); }
-  table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
-  th, td { text-align: left; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); }
-  th { color: var(--muted); font-weight: var(--weight-medium); }
+  .arrow { color: var(--muted); }
 </style>

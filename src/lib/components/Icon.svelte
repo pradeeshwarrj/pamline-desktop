@@ -9,7 +9,18 @@
     arrowRight: 'M5 12h14 M13 6l6 6-6 6',
     sheet: 'M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M4 9h16 M4 15h16 M10 3v18',
     folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
-    check: 'M5 12l5 5 9-10'
+    check: 'M5 12l5 5 9-10',
+    more: 'M12 6h.01 M12 12h.01 M12 18h.01',
+    close: 'M6 6l12 12 M18 6L6 18',
+    sortAsc: 'M12 20V8 M7 13l5-5 5 5 M5 4h14',
+    sortDesc: 'M12 4v12 M7 11l5 5 5-5 M5 20h14',
+    clearSort: 'M4 7h9 M4 12h6 M4 17h4 M15 14l5 5 M20 14l-5 5',
+    filter: 'M5 6h14 M8 12h8 M11 18h2',
+    clearFilters: 'M5 6h14 M8 12h6 M11 18h1 M16 15l5 5 M21 15l-5 5',
+    chevronLeft: 'M15 6l-6 6 6 6',
+    chevronRight: 'M9 6l6 6-6 6',
+    arrowUp: 'M12 19V5 M6 11l6-6 6 6',
+    arrowDown: 'M12 5v14 M6 13l6 6 6-6'
   } as const;
 
   /** Icons drawn as solid shapes rather than lines. */

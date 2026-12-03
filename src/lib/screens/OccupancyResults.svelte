@@ -7,13 +7,26 @@
   import StatTile from '$lib/components/StatTile.svelte';
   import ProgressBar from '$lib/components/ProgressBar.svelte';
   import HistoryGrid from '$lib/components/HistoryGrid.svelte';
-  import type { OccupancyInfo } from '$lib/backend/occupancy.svelte';
+  import DataTable from '$lib/components/DataTable.svelte';
+  import type { Column } from '$lib/table';
+  import type { OccupancyInfo, SpeciesSummary } from '$lib/backend/occupancy.svelte';
   import { splitSpecies } from '$lib/species';
   import { t } from '$lib/i18n';
 
   let { info, selected = $bindable() }: { info: OccupancyInfo; selected: string } = $props();
 
   const summary = $derived(info.summary ?? []);
+  // each column sorts by its number: the sites column by how many sites had a detection, the bar by the occupancy
+  const summaryCols = $derived<Column<SpeciesSummary>[]>([
+    {
+      key: 'species', label: t('occupancy.colSpecies'), type: 'text', nowrap: true,
+      value: (r) => splitSpecies(r.species).common,
+      searchText: (r) => { const n = splitSpecies(r.species); return `${n.common} ${n.scientific}`; }
+    },
+    { key: 'sites', label: t('occupancy.colSites'), type: 'number', nowrap: true, value: (r) => r.n_sites_detected },
+    { key: 'naive', label: t('occupancy.colNaive'), type: 'number', width: '40%', value: (r) => r.naive_occupancy },
+    { key: 'threshold', label: t('occupancy.colThreshold'), type: 'number', nowrap: true, value: (r) => r.threshold_used }
+  ]);
   const histories = $derived(info.histories ?? []);
   const current = $derived(histories.find((h) => h.species === selected) ?? histories[0]);
   const nSites = $derived(summary[0]?.n_sites ?? 0);
@@ -34,34 +47,26 @@
 </div>
 
 <Card title={t('occupancy.summaryTitle')} hint={t('occupancy.summaryHint')}>
-  <div class="table-wrap">
-    <table>
-      <thead><tr>
-        <th>{t('occupancy.colSpecies')}</th><th>{t('occupancy.colSites')}</th>
-        <th class="wide">{t('occupancy.colNaive')}</th><th>{t('occupancy.colThreshold')}</th>
-      </tr></thead>
-      <tbody>
-        {#each summary as row (row.species)}
-          {@const name = splitSpecies(row.species)}
-          <tr class:on={row.species === (current?.species ?? '')}>
-            <td>
-              <button type="button" class="pick" onclick={() => (selected = row.species)}>
-                <span>{name.common}</span><i>{name.scientific}</i>
-              </button>
-            </td>
-            <td>{row.n_sites_detected} / {row.n_sites}</td>
-            <td class="wide">
-              <div class="naive">
-                <ProgressBar percent={row.naive_occupancy * 100} label={name.common} height={8} />
-                <b>{row.naive_occupancy.toFixed(2)}</b>
-              </div>
-            </td>
-            <td>{row.threshold_used}</td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  </div>
+  <DataTable columns={summaryCols} rows={summary} rowKey={(r) => r.species} rowOn={(r) => r.species === (current?.species ?? '')}>
+    {#snippet cell(row, c, v)}
+      {#if c.key === 'species'}
+        {@const name = splitSpecies(row.species)}
+        <button type="button" class="pick" onclick={() => (selected = row.species)}>
+          <span>{name.common}</span><i>{name.scientific}</i>
+        </button>
+      {:else if c.key === 'sites'}
+        {row.n_sites_detected} / {row.n_sites}
+      {:else if c.key === 'naive'}
+        {@const name = splitSpecies(row.species)}
+        <div class="naive">
+          <ProgressBar percent={row.naive_occupancy * 100} label={name.common} height={8} />
+          <b>{row.naive_occupancy.toFixed(2)}</b>
+        </div>
+      {:else}
+        {v}
+      {/if}
+    {/snippet}
+  </DataTable>
 </Card>
 
 {#if current}
@@ -72,12 +77,6 @@
 {/if}
 
 <style>
-  .table-wrap { overflow-x: auto; }
-  table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
-  th, td { text-align: left; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); white-space: nowrap; }
-  th { color: var(--muted); font-weight: var(--weight-medium); }
-  .wide { width: 40%; }
-  tr.on td { background: var(--accent-tint); }
   .pick { display: flex; flex-direction: column; align-items: flex-start; border: 0; background: none; padding: 0; color: inherit; font: inherit; cursor: pointer; text-align: left; }
   .pick i { font-size: var(--text-xs); color: var(--muted); }
   .naive { display: grid; grid-template-columns: 1fr 40px; align-items: center; gap: var(--space-3); }

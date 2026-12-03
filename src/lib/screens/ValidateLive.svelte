@@ -8,12 +8,16 @@
   import Button from '$lib/components/Button.svelte';
   import Pills from '$lib/components/Pills.svelte';
   import Icon from '$lib/components/Icon.svelte';
+  import DataTable from '$lib/components/DataTable.svelte';
+  import type { Column } from '$lib/table';
   import { showFolder } from '$lib/backend/tauri';
   import { project } from '$lib/backend/project.svelte';
+  import SpeciesBar from '$lib/components/SpeciesBar.svelte';
   import {
-    validation, loadValidation, drawRound, saveAnswer, nextOpen, loadMetrics, setReviewer,
-    clipUrl, specUrl, commonOf, type Verdict
+    validation, loadValidation, drawRound, saveAnswer, nextOpen, step, setSpecies, goNextSpecies, goPreviousSpecies,
+    loadMetrics, setReviewer, clipUrl, specUrl, commonOf, type Verdict, type SpeciesPrecision
   } from '$lib/backend/validation.svelte';
+  import { speciesList, visibleIndices, positionIn, nextSpecies } from '$lib/validateSpecies';
   import { accentStyle, type Palette } from '$lib/config/stages';
   import { t } from '$lib/i18n';
 
@@ -26,9 +30,23 @@
   const current = $derived(samples[validation.pos]);
   const answer = $derived(current ? validation.answers[current.sample_id] : undefined);
   const nAnswered = $derived(samples.filter((s) => validation.answers[s.sample_id]).length);
+
+  // ---- the species being reviewed (all species, or one at a time) ----
+  const entries = $derived(speciesList(samples, validation.answers));
+  const indices = $derived(visibleIndices(samples, validation.species));
+  const scoped = $derived(indices.map((i) => samples[i]));
+  const scopedChecked = $derived(scoped.filter((s) => validation.answers[s.sample_id]).length);
+  const place = $derived(positionIn(indices, validation.pos));
+  const speciesDone = $derived(validation.species !== '' && scoped.length > 0 && scopedChecked === scoped.length);
+  const upNext = $derived.by(() => {
+    const next = nextSpecies(entries, validation.species);
+    return entries.find((e) => e.scientific_name === next);
+  });
+
+  // the count of correct, wrong and unsure follows the chosen species
   const tally = $derived.by(() => {
     const c = { correct: 0, incorrect: 0, unsure: 0 };
-    for (const s of samples) {
+    for (const s of scoped) {
       const a = validation.answers[s.sample_id];
       if (a) c[a.verdict]++;
     }
@@ -122,8 +140,9 @@
     else if (e.key === '3') choose('unsure');
     else if (e.key === ' ') { e.preventDefault(); playWhole(); }
     else if (e.key === 'e' || e.key === 'E') playEvent();
-    else if (e.key === 'ArrowRight') validation.pos = Math.min(samples.length - 1, validation.pos + 1);
-    else if (e.key === 'ArrowLeft') validation.pos = Math.max(0, validation.pos - 1);
+    else if (e.key === 'ArrowRight') step(1);
+    else if (e.key === 'ArrowLeft') step(-1);
+    else if (e.key === 'n' || e.key === 'N') goNextSpecies(project.folder);
   }
 
   const choices: { id: Verdict; key: string; palette?: Palette; label: string }[] = [
@@ -141,6 +160,21 @@
   });
 
   const pct = (x: number | null) => (x === null ? '–' : `${Math.round(x * 100)}%`);
+
+  // the precision table: species by common name (searching both names), the rest as numbers
+  const metricCols = $derived<Column<SpeciesPrecision>[]>([
+    {
+      key: 'species', label: t('validate.species'), type: 'text', nowrap: true,
+      value: (m) => commonNames[m.scientific_name] || m.scientific_name,
+      searchText: (m) => `${commonNames[m.scientific_name] ?? ''} ${m.scientific_name}`
+    },
+    { key: 'reviewed', label: t('validate.colReviewed'), type: 'number', align: 'end', nowrap: true, value: (m) => m.n_reviewed },
+    { key: 'correct', label: t('validate.correct'), type: 'number', align: 'end', nowrap: true, value: (m) => m.n_correct },
+    { key: 'wrong', label: t('validate.colWrong'), type: 'number', align: 'end', nowrap: true, value: (m) => m.n_incorrect },
+    { key: 'unsure', label: t('validate.colUnsure'), type: 'number', align: 'end', nowrap: true, value: (m) => m.n_unsure },
+    // shown as a percent, so it sorts and filters as one (type 90, not 0.9)
+    { key: 'precision', label: t('validate.colPrecision'), type: 'number', align: 'end', nowrap: true, value: (m) => (m.precision === null ? null : Number((m.precision * 100).toFixed(4))) }
+  ]);
 </script>
 
 <svelte:window onkeydown={onKey} />
@@ -192,6 +226,28 @@
       </div>
     </Card>
   {:else if current}
+    <SpeciesBar {entries} selected={validation.species}
+      onselect={(sp) => setSpecies(project.folder, sp)}
+      onprevious={() => goPreviousSpecies(project.folder)}
+      onnext={() => goNextSpecies(project.folder)} />
+
+    {#if speciesDone}
+      <div class="done" role="status" style={accentStyle('mint')}>
+        <div>
+          <b>{t('validate.speciesDone', { n: scoped.length, species: current.common_name })}</b>
+          <span class="muted">{upNext ? t('validate.speciesDoneHint') : `${t('validate.speciesDoneHint')} ${t('validate.allFinished')}`}</span>
+        </div>
+        <div class="actions">
+          {#if upNext}
+            <Button variant="accent" onclick={() => goNextSpecies(project.folder)}>
+              {t('validate.nextSpeciesButton', { species: upNext.common_name, n: upNext.open })}
+            </Button>
+          {/if}
+          <Button onclick={() => setSpecies(project.folder, '')}>{t('validate.showAll')}</Button>
+        </div>
+      </div>
+    {/if}
+
     <div class="layout">
       <div class="main">
         <Card>
@@ -246,9 +302,9 @@
         {#if validation.saveError}<p class="problem">{t('validate.notSaved')} {validation.saveError}</p>{/if}
 
         <div class="nav">
-          <Button variant="ghost" onclick={() => (validation.pos = Math.max(0, validation.pos - 1))}>{t('validate.previous')}</Button>
-          <span class="muted">{validation.pos + 1} / {samples.length}</span>
-          <Button variant="ghost" onclick={() => (validation.pos = Math.min(samples.length - 1, validation.pos + 1))}>{t('validate.skip')}</Button>
+          <Button variant="ghost" onclick={() => step(-1)}>{t('validate.previous')}</Button>
+          <span class="muted">{place || validation.pos + 1} / {indices.length}</span>
+          <Button variant="ghost" onclick={() => step(1)}>{t('validate.skip')}</Button>
         </div>
       </div>
 
@@ -263,7 +319,7 @@
             <dt>{t('validate.round')}</dt><dd>{current.round} · {current.strategy}</dd>
           </dl>
         </Card>
-        <Card title={t('validate.session')}>
+        <Card title={t(validation.species ? 'validate.thisSpecies' : 'validate.session')}>
           <div class="tally">
             <div style={accentStyle('mint')}><b>{tally.correct}</b>{t('validate.correctCount')}</div>
             <div style={accentStyle('peach')}><b>{tally.incorrect}</b>{t('validate.wrongCount')}</div>
@@ -294,24 +350,18 @@
         </Button>
       {/snippet}
       {#if validation.metrics?.length}
-        <div class="table-wrap">
-          <table>
-            <thead><tr>
-              <th>{t('validate.species')}</th><th>{t('validate.colReviewed')}</th><th>{t('validate.correct')}</th>
-              <th>{t('validate.colWrong')}</th><th>{t('validate.colUnsure')}</th><th>{t('validate.colPrecision')}</th>
-            </tr></thead>
-            <tbody>
-              {#each validation.metrics as m (m.scientific_name)}
-                <tr>
-                  <td>{#if commonNames[m.scientific_name]}{commonNames[m.scientific_name]}<br />{/if}<i class="muted">{m.scientific_name}</i></td><td>{m.n_reviewed}</td><td>{m.n_correct}</td>
-                  <td>{m.n_incorrect}</td><td>{m.n_unsure}</td>
-                  <td><b>{pct(m.precision)}</b>
-                    {#if m.ci_low !== null && m.ci_high !== null}<span class="muted"> ({pct(m.ci_low)}–{pct(m.ci_high)})</span>{/if}</td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
+        <DataTable columns={metricCols} rows={validation.metrics} rowKey={(m) => m.scientific_name}>
+          {#snippet cell(m, c, v)}
+            {#if c.key === 'species'}
+              {#if commonNames[m.scientific_name]}{commonNames[m.scientific_name]}<br />{/if}<i class="muted">{m.scientific_name}</i>
+            {:else if c.key === 'precision'}
+              <b>{pct(m.precision)}</b>
+              {#if m.ci_low !== null && m.ci_high !== null}<span class="muted"> ({pct(m.ci_low)}–{pct(m.ci_high)})</span>{/if}
+            {:else}
+              {v}
+            {/if}
+          {/snippet}
+        </DataTable>
         <span class="muted">{t('validate.tablesSaved')}</span>
       {:else if validation.metricsStatus === 'failed'}
         <p class="problem">{t('validate.metricsFailed')}</p>
@@ -329,6 +379,13 @@
   .actions, .side-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
   .inline { display: flex; align-items: center; gap: var(--space-3); font-size: var(--text-sm); }
   .small { width: 110px; }
+
+  .done {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3);
+    padding: var(--space-4); border-radius: var(--radius-xl); background: var(--accent-tint); color: var(--accent-ink);
+  }
+  .done > div:first-child { display: flex; flex-direction: column; gap: var(--space-1); }
+  .done .muted { color: inherit; opacity: 0.85; }
 
   .layout { display: flex; flex-wrap: wrap; gap: var(--space-5); align-items: flex-start; }
   .main { flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-4); }
@@ -377,9 +434,4 @@
   .tally b { font-size: 20px; }
   .tally .neutral b { color: var(--ink); }
   .keys { padding: 0 var(--space-1); font-size: var(--text-xs); }
-
-  .table-wrap { overflow-x: auto; }
-  table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
-  th, td { text-align: left; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); white-space: nowrap; }
-  th { color: var(--muted); font-weight: var(--weight-medium); }
 </style>

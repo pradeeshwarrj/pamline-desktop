@@ -8,6 +8,8 @@
   import StatTile from '$lib/components/StatTile.svelte';
   import Pills from '$lib/components/Pills.svelte';
   import SpeciesPicker from '$lib/components/SpeciesPicker.svelte';
+  import DataTable from '$lib/components/DataTable.svelte';
+  import type { Column } from '$lib/table';
   import { showFolder } from '$lib/backend/tauri';
   import { project, refreshProject } from '$lib/backend/project.svelte';
   import { detectJob, isActive } from '$lib/backend/detect.svelte';
@@ -84,7 +86,7 @@
     return label === k ? key : label;
   };
   const isNumberCol = (key: string) => !['species', 'site_id', 'reliable', 'busiest'].includes(key);
-  function cell(key: string, v: unknown): string {
+  function cellText(key: string, v: unknown): string {
     if (v == null) return '–';
     if (key === 'peak_hour') return fmtHour(v);
     if (typeof v === 'number') return Number.isInteger(v) ? v.toLocaleString() : String(v);
@@ -97,6 +99,23 @@
   const rank = (k: string) => (COLUMN_ORDER.includes(k) ? COLUMN_ORDER.indexOf(k) : COLUMN_ORDER.length);
   const columns = $derived(
     result?.table?.length ? Object.keys(result.table[0]).sort((a, b) => rank(a) - rank(b)) : []
+  );
+  // what each column sorts and filters by: the species by its common name (and searches both names), the
+  // peak hour as a number, "reliable" as yes/no; the other columns are numbers except the few text ones
+  const tableCols = $derived<Column<Record<string, unknown>>[]>(
+    columns.map((key): Column<Record<string, unknown>> => {
+      if (key === 'species') {
+        return {
+          key, label: header(key), type: 'text',
+          value: (r) => speciesParts(r.species).common,
+          searchText: (r) => { const p = speciesParts(r.species); return `${p.common} ${p.scientific}`; }
+        };
+      }
+      if (key === 'reliable') return { key, label: header(key), type: 'boolean' };
+      return isNumberCol(key)
+        ? { key, label: header(key), type: 'number', align: 'end' }
+        : { key, label: header(key), type: 'text' };
+    })
   );
   const est = $derived(result?.estimates?.[0] as Record<string, number> | undefined);
 </script>
@@ -230,29 +249,19 @@
 
     {#if columns.length}
       <Card title={t('activity.tableTitle')} hint={tab === 'richness' ? t('activity.hillHint') : t('activity.tableHint')}>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>{#each columns as c (c)}<th class:num={isNumberCol(c)}>{header(c)}</th>{/each}</tr>
-            </thead>
-            <tbody>
-              {#each result.table as row, i (i)}
-                <tr>
-                  {#each columns as c (c)}
-                    {#if c === 'species'}
-                      {@const sp = speciesParts(row[c])}
-                      <td class="species">{sp.common}{#if sp.scientific}<div class="sci">{sp.scientific}</div>{/if}</td>
-                    {:else if c === 'reliable'}
-                      <td>{#if row[c]}<Badge palette="mint">{t('activity.yes')}</Badge>{:else}<span class="muted">{t('activity.no')}</span>{/if}</td>
-                    {:else}
-                      <td class:num={isNumberCol(c)}>{cell(c, row[c])}</td>
-                    {/if}
-                  {/each}
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
+        <DataTable columns={tableCols} rows={result.table} maxHeight={420} valign="top"
+          note={result.table.length >= 300 ? t('table.firstRows', { n: 300 }) : undefined}>
+          {#snippet cell(row, c, v)}
+            {#if c.key === 'species'}
+              {@const sp = speciesParts(v)}
+              <div class="species">{sp.common}{#if sp.scientific}<div class="sci">{sp.scientific}</div>{/if}</div>
+            {:else if c.key === 'reliable'}
+              {#if v}<Badge palette="mint">{t('activity.yes')}</Badge>{:else}<span class="muted">{t('activity.no')}</span>{/if}
+            {:else}
+              {cellText(c.key, v)}
+            {/if}
+          {/snippet}
+        </DataTable>
         <p class="muted">{t('activity.csvSaved', { file: result.csv.split(/[\\/]/).pop() ?? '' })}</p>
       </Card>
     {/if}
@@ -272,11 +281,6 @@
   .pictures { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); }
   .pictures.two { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
   .pictures img { width: 100%; height: auto; border-radius: var(--radius-md); background: #fff; }
-  .table-wrap { overflow-x: auto; overflow-y: auto; max-height: 420px; }
-  table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
-  th, td { text-align: left; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { color: var(--muted); font-weight: var(--weight-medium); position: sticky; top: 0; background: var(--surface); z-index: 1; }
-  .num { text-align: right; font-variant-numeric: tabular-nums; }
   .species { overflow-wrap: anywhere; min-width: 160px; }
   .sci { font-size: var(--text-xs); color: var(--muted); font-style: italic; }
 </style>

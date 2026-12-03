@@ -7,10 +7,12 @@
   import Badge from '$lib/components/Badge.svelte';
   import Pills from '$lib/components/Pills.svelte';
   import PeopleEditor from '$lib/components/PeopleEditor.svelte';
+  import DataTable from '$lib/components/DataTable.svelte';
+  import type { Column } from '$lib/table';
   import { pickFolder, showFolder } from '$lib/backend/tauri';
   import { project, refreshProject } from '$lib/backend/project.svelte';
   import { detectJob, isActive } from '$lib/backend/detect.svelte';
-  import { exportState, loadExport, runExport, saveExportSettings, type ExportFormat } from '$lib/backend/export.svelte';
+  import { exportState, loadExport, runExport, saveExportSettings, type ExportFormat, type ExportFile } from '$lib/backend/export.svelte';
   import { t } from '$lib/i18n';
 
   const LICENSES = ['CC0-1.0', 'CC-BY-4.0', 'CC-BY-NC-4.0'];
@@ -74,6 +76,14 @@
   const rowsOf = (file: string) => result?.rows?.[file.replace(/[.][^.]+$/, '')];
   const size = (kb: number) => (kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`);
   const lastName = (p: string) => p.split(/[\\/]/).pop() ?? p;
+
+  // the files table: rows and size sort as numbers (the size column shows KB or MB)
+  const fileCols = $derived<Column<ExportFile>[]>([
+    { key: 'file', label: t('export.colFile'), type: 'text' },
+    { key: 'rows', label: t('export.colRows'), type: 'number', align: 'end', value: (f) => rowsOf(f.file) ?? null },
+    { key: 'size', label: t('export.colSize'), type: 'number', align: 'end', value: (f) => f.size_kb },
+    { key: 'updated', label: t('export.colUpdated'), type: 'text' }
+  ]);
 </script>
 
 <PageHeader stage="export" title={t('export.title')} intro={t('export.intro')} />
@@ -164,21 +174,17 @@
 
   {#if result}
     <Card title={t('export.resultTitle')}>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>{t('export.colFile')}</th><th class="num">{t('export.colRows')}</th><th class="num">{t('export.colSize')}</th><th>{t('export.colUpdated')}</th></tr></thead>
-          <tbody>
-            {#each result.files as f (f.file)}
-              <tr>
-                <td>{f.file}</td>
-                <td class="num">{rowsOf(f.file)?.toLocaleString() ?? ''}</td>
-                <td class="num">{size(f.size_kb)}</td>
-                <td>{f.updated}</td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
+      <DataTable columns={fileCols} rows={result.files} rowKey={(f) => f.file} maxHeight={360} valign="top">
+        {#snippet cell(f, c, v)}
+          {#if c.key === 'rows'}
+            {rowsOf(f.file)?.toLocaleString() ?? ''}
+          {:else if c.key === 'size'}
+            {size(f.size_kb)}
+          {:else}
+            {v}
+          {/if}
+        {/snippet}
+      </DataTable>
 
       {#if result.format === 'pamdp'}
         {#if result.valid === true}
@@ -222,10 +228,5 @@
   .area { resize: vertical; min-height: 72px; padding: var(--space-2) var(--space-3); font: inherit; }
   .where { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
   .where .input { flex: 1; min-width: 220px; }
-  .table-wrap { overflow-x: auto; max-height: 360px; overflow-y: auto; }
-  table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
-  th, td { text-align: left; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { color: var(--muted); font-weight: var(--weight-medium); position: sticky; top: 0; background: var(--surface); z-index: 1; }
-  .num { text-align: right; font-variant-numeric: tabular-nums; }
   @media (max-width: 760px) { .fields { grid-template-columns: minmax(0, 1fr); } }
 </style>

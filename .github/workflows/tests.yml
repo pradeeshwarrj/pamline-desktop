@@ -10,7 +10,7 @@ on:
 
 env:
   # the pamline release the app is built for; change it together with runtime/scripts/install_r_extras.R
-  PAMLINE_TAG: v1.0.0
+  PAMLINE_TAG: v1.1.0
 
 jobs:
   tests:
@@ -29,6 +29,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Interface types
         run: pnpm check
+      - name: Table sorting and filtering
+        run: pnpm test:table
+
+      - name: Validate species chooser
+        run: pnpm test:validate
 
       - name: Linux libraries for the app window
         run: |
@@ -96,9 +101,10 @@ jobs:
           Rscript -e 'miss <- setdiff(c("data.table", "ggplot2", "processx", "pamline"), rownames(installed.packages())); if (length(miss)) stop("missing: ", paste(miss, collapse = ", ")); cat("pamline", as.character(packageVersion("pamline")), "\n")'
           python --version
 
-      - name: Export, Activity, Soundscape and downloader tests
+      - name: Export, Activity, Soundscape, species list and downloader tests
         run: |
           Rscript bridge/tests/test_export_helpers.R
+          Rscript bridge/tests/test_location_helpers.R
           Rscript bridge/tests/test_activity_plots.R
           Rscript bridge/tests/test_soundscape_plots.R
           python bridge/tests/test_fetch_file.py

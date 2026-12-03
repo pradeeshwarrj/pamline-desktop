@@ -5,6 +5,9 @@
  */
 import { invoke, convertFileSrc } from '@tauri-apps/api/core';
 import { runJob, failureMessage } from './tauri';
+import {
+  firstOpen, isKnownSpecies, nextOpenIndex, nextSpecies, previousSpecies, speciesList, stepIndex, visibleIndices
+} from '$lib/validateSpecies';
 
 export type Verdict = 'correct' | 'incorrect' | 'unsure';
 
@@ -68,12 +71,35 @@ export interface SpeciesPrecision {
 }
 
 const REVIEWER_KEY = 'pamline-reviewer';
+const SPECIES_KEY = 'pamline-validate-species';
+
+/** The species a project was last reviewing ('' = all species), remembered between visits. */
+function rememberedSpecies(project: string): string {
+  try {
+    const map = JSON.parse(localStorage.getItem(SPECIES_KEY) ?? '{}') as Record<string, string>;
+    return typeof map[project] === 'string' ? map[project] : '';
+  } catch {
+    return '';
+  }
+}
+
+function rememberSpecies(project: string, species: string) {
+  try {
+    const map = JSON.parse(localStorage.getItem(SPECIES_KEY) ?? '{}') as Record<string, string>;
+    if (species) map[project] = species;
+    else delete map[project];
+    localStorage.setItem(SPECIES_KEY, JSON.stringify(map));
+  } catch { /* not remembered */ }
+}
 
 export const validation = $state({
   status: 'idle' as 'idle' | 'loading' | 'ready' | 'drawing' | 'failed',
   info: null as ValidationInfo | null,
   answers: {} as Record<number, Answer>,
+  /** the clip on screen: an index into info.samples (all species together, whatever species is chosen) */
   pos: 0,
+  /** the species being reviewed, by scientific name; '' = all species */
+  species: '',
   message: '',
   drawLabel: '',
   saveError: '',
@@ -105,15 +131,19 @@ async function absorbState(info: ValidationInfo) {
       validation.message = String(e);
     }
   }
-  // Start at the first sample without an answer, like pamline's app.
-  const first = info.samples.findIndex((s) => !validation.answers[s.sample_id]);
-  validation.pos = first >= 0 ? first : 0;
+  // A remembered species is only kept while some clip still belongs to it.
+  if (!isKnownSpecies(speciesList(info.samples, validation.answers), validation.species)) validation.species = '';
+  // Start at the first clip without an answer (in the chosen species), like pamline's app.
+  const indices = visibleIndices(info.samples, validation.species);
+  const first = firstOpen(indices, info.samples, validation.answers);
+  validation.pos = first >= 0 ? first : (indices[0] ?? 0);
 }
 
 export async function loadValidation(project: string) {
   if (!project) return;
   validation.status = 'loading';
   validation.message = '';
+  validation.species = rememberedSpecies(project);
   try {
     const events = await runJob({ job: 'validation_state', project, with_pool: true });
     const info = events.find((e) => e.type === 'validation');
@@ -186,12 +216,40 @@ export async function saveAnswer(sample: Sample, verdict: Verdict, trueSpecies =
   }
 }
 
-/** Move to the next sample without an answer (wrapping around), or stay. */
+/** Move to the next clip without an answer in the chosen species (wrapping around), or stay. */
 export function nextOpen() {
   const samples = validation.info?.samples ?? [];
-  const open = samples.map((s, i) => (validation.answers[s.sample_id] ? -1 : i)).filter((i) => i >= 0);
-  const later = open.find((i) => i > validation.pos);
-  validation.pos = later ?? open[0] ?? validation.pos;
+  validation.pos = nextOpenIndex(visibleIndices(samples, validation.species), validation.pos, samples, validation.answers);
+}
+
+/** Previous (-1) or next (+1) clip in the chosen species; it stops at either end. */
+export function step(delta: number) {
+  const samples = validation.info?.samples ?? [];
+  validation.pos = stepIndex(visibleIndices(samples, validation.species), validation.pos, delta);
+}
+
+/** Review this species ('' = all species): go to its first clip still to check, and remember the choice for the project. */
+export function setSpecies(project: string, species: string) {
+  const samples = validation.info?.samples ?? [];
+  validation.species = species;
+  rememberSpecies(project, species);
+  const indices = visibleIndices(samples, species);
+  const first = firstOpen(indices, samples, validation.answers);
+  validation.pos = first >= 0 ? first : (indices[0] ?? validation.pos);
+}
+
+/** The next species with clips still to check (when none is left, simply the next in the list). */
+export function goNextSpecies(project: string) {
+  const list = speciesList(validation.info?.samples ?? [], validation.answers);
+  const next = nextSpecies(list, validation.species) || nextSpecies(list, validation.species, false);
+  if (next) setSpecies(project, next);
+}
+
+/** The species before this one in the list. */
+export function goPreviousSpecies(project: string) {
+  const list = speciesList(validation.info?.samples ?? [], validation.answers);
+  const prev = previousSpecies(list, validation.species);
+  if (prev) setSpecies(project, prev);
 }
 
 export async function loadMetrics(project: string) {

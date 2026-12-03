@@ -52,7 +52,7 @@ pixi run Rscript scripts/check_example_project.R
 ## Which pamline is used
 
 pamline is always **downloaded from GitHub** at a fixed commit, set by
-`PAMLINE_VERSION` in `scripts/install_r_extras.R` (now the 1.0.0 commit). No
+`PAMLINE_VERSION` in `scripts/install_r_extras.R` (now the 1.1.0 commit). No
 local copy of pamline is used or changed. To move to a newer pamline, change
 that one line and run `pixi run setup-r` again.
 

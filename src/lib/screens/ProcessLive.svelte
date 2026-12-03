@@ -6,6 +6,7 @@
   import Button from '$lib/components/Button.svelte';
   import Badge from '$lib/components/Badge.svelte';
   import ProcessResults from './ProcessResults.svelte';
+  import LocationSpecies from '$lib/components/LocationSpecies.svelte';
   import { showFolder } from '$lib/backend/tauri';
   import { project, refreshProject } from '$lib/backend/project.svelte';
   import { detectJob, isActive } from '$lib/backend/detect.svelte';
@@ -43,6 +44,14 @@
         <dd>{rules.drop_outside_deployment ? t('process.dropped') : t('process.kept')}</dd>
         <dt>{t('process.mergeGap')}</dt><dd>{t('process.seconds', { n: rules.merge_gap_s })}</dd>
         {#if rules.n_whitelist}<dt>{t('process.whitelist')}</dt><dd>{t('process.nSpecies', { n: rules.n_whitelist })}</dd>{/if}
+        {#if rules.species_list_file}
+          <dt>{t('process.speciesList')}</dt>
+          <dd>
+            {rules.n_species_list != null
+              ? t('process.speciesListValue', { n: rules.n_species_list, file: rules.species_list_file })
+              : t('process.speciesListMissing', { file: rules.species_list_file })}
+          </dd>
+        {/if}
         {#if rules.n_blacklist}<dt>{t('process.blacklist')}</dt><dd>{t('process.nSpecies', { n: rules.n_blacklist })}</dd>{/if}
         {#if rules.date_range?.length === 2}<dt>{t('process.dates')}</dt><dd>{rules.date_range.join(' – ')}</dd>{/if}
         {#if rules.season_file}<dt>{t('process.seasons')}</dt><dd>{rules.season_file}</dd>{/if}
@@ -63,6 +72,8 @@
       {#if processJob.log.length}<pre class="log">{processJob.log.slice(-15).join('\n')}</pre>{/if}
     {/if}
   </Card>
+
+  <LocationSpecies />
 
   {#if summary}
     <ProcessResults {summary} />

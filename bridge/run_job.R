@@ -5,7 +5,7 @@
 #
 # job.json (written by the app):
 #   {
-#     "job": "inspect" | "project_create" | "config_save" | "config_save_as" | "model_info" | "model_download" | "diagnostics" | "example_project" | "std_state" | "std_plan" | "standardize" | "scan" | "scan_results" | "check_deployments" | "calibration_results" | "calibrate" | "calibration_apply" | "activity_state" | "activity_run" | "export_state" | "export_run" | "filter_info" | "filter" |
+#     "job": "inspect" | "project_create" | "config_save" | "config_save_as" | "model_info" | "model_download" | "diagnostics" | "example_project" | "std_state" | "std_plan" | "standardize" | "scan" | "scan_results" | "check_deployments" | "calibration_results" | "calibrate" | "calibration_apply" | "activity_state" | "activity_run" | "export_state" | "export_run" | "location_state" | "location_find" | "location_apply" | "filter_info" | "filter" |
 #            "detect" | "process" | "process_results" |
 #            "validation_state" | "validation_draw" | "validation_metrics" |
 #            "occupancy_build" | "occupancy_results" | "model_input" |
@@ -47,6 +47,7 @@ source(file.path(bridge_dir, "standardize.R"))
 source(file.path(bridge_dir, "soundscape_plots.R"))
 source(file.path(bridge_dir, "activity_plots.R"))
 source(file.path(bridge_dir, "export_helpers.R"))
+source(file.path(bridge_dir, "location_helpers.R"))
 `%||%` <- function(a, b) if (is.null(a)) b else a
 # no animated progress bars: the app shows progress from the events
 options(cli.progress_show_after = Inf, cli.dynamic = FALSE, cli.num_colors = 1)
@@ -317,6 +318,7 @@ EDITABLE <- list(
   list("birdnet", "n_producers", "integer"),
   list("processing", "species_thresholds_file", "file"),
   list("processing", "species_whitelist", "list"),
+  list("processing", "species_list_file", "file"),
   list("processing", "species_blacklist", "list"),
   list("processing", "date_range", "list"),
   list("processing", "species_season_file", "file"),
@@ -678,6 +680,7 @@ processing_settings <- function(cfg) {
        thresholds_file = pc$species_thresholds_file,
        season_file = pc$species_season_file,
        n_whitelist = length(unlist(pc$species_whitelist)),
+       species_list_file = pc$species_list_file, n_species_list = location_list_count(cfg),
        n_blacklist = length(unlist(pc$species_blacklist)),
        date_range = unlist(pc$date_range))
 }
@@ -1700,6 +1703,114 @@ job_detect <- function(cfg) {
        warnings = res$warnings)
 }
 
+# ---- Species for my study area (BirdNET's location model) --------------------------
+# pamline::pam_species_list() makes the list. The location model (about 46 MB) lives
+# in the app's models folder, shared by all projects, and is downloaded the first time.
+# The Process step then keeps only the species of the saved list (processing:
+# species_list_file). See location_helpers.R for the small pieces.
+location_model_dir <- function() global_model_dir("birdnet-geo")
+location_model_file <- function() file.path(location_model_dir(), "geo-models", "v2.4", "tf", "model-fp32.tflite")
+location_has_pamline <- function() exists("pam_species_list", envir = asNamespace("pamline"), inherits = FALSE)
+
+# The species names of the detection model, to check the list against.
+location_labels_file <- function(cfg) {
+  bc <- cfg$birdnet
+  if (identical(bc$model, "birdnet_v2.4")) {
+    return(file.path(pd_norm(bc$model_dir %||% global_model_dir()), "labels", paste0(bc$lang %||% "en_us", ".txt")))
+  }
+  if (!is.null(bc$labels_file)) return(pd_norm(bc$labels_file))
+  if (!is.null(bc$model_dir) && !is.null(bc$classifier_name)) {
+    return(file.path(pd_norm(bc$model_dir), paste0(bc$classifier_name, "_Labels.txt")))
+  }
+  NULL
+}
+
+# Absolute path of processing.species_list_file (relative paths are from the project folder).
+location_list_path <- function(cfg) {
+  p <- cfg$processing$species_list_file
+  if (is.null(p) || length(p) != 1L || is.na(p) || !nzchar(p)) return(NULL)
+  if (fs::is_absolute_path(p)) as.character(p) else as.character(fs::path(cfg$paths$project_root, p))
+}
+
+location_list_count <- function(cfg) {
+  p <- location_list_path(cfg)
+  if (is.null(p) || !file.exists(p) || !location_has_pamline()) return(NA_integer_)
+  reader <- get("pam_read_species_list_file", envir = asNamespace("pamline"))
+  tryCatch(length(reader(p)), error = function(e) NA_integer_)
+}
+
+job_location_state <- function(cfg) {
+  places <- tryCatch(suppressWarnings(loc_places(pamline::pam_read_deployments(cfg))), error = function(e) NULL)
+  pts <- if (is.null(places)) data.frame(latitude = numeric(), longitude = numeric()) else places$points
+  list_path <- location_list_path(cfg)
+  pd_emit("location_state",
+          available = location_has_pamline(),
+          model_ready = file.exists(location_model_file()), model_dir = location_model_dir(), model_mb = 46,
+          n_places = nrow(pts), places_dropped = places$dropped %||% 0L, n_rows = places$n_rows %||% 0L,
+          center_lat = if (nrow(pts)) round(mean(pts$latitude), 2) else NULL,
+          center_lon = if (nrow(pts)) round(mean(pts$longitude), 2) else NULL,
+          months = I(loc_months_of_range(cfg$processing$date_range) %||% integer()),
+          list_file = cfg$processing$species_list_file, list_exists = !is.null(list_path) && file.exists(list_path),
+          n_list = location_list_count(cfg), n_whitelist = length(unlist(cfg$processing$species_whitelist)))
+  list(status = "ok")
+}
+
+job_location_find <- function(cfg) {
+  if (!location_has_pamline()) {
+    return(list(status = "failed", message = "This needs a newer pamline than the one inside this version of the app."))
+  }
+  l <- job$location %||% list()
+  threshold <- suppressWarnings(as.numeric(l$threshold %||% 0.03))
+  if (length(threshold) != 1L || is.na(threshold) || threshold < 0 || threshold > 1) {
+    return(list(status = "failed", message = "The threshold must be a number from 0 to 1."))
+  }
+  months <- as.integer(unlist(l$months)); months <- if (length(months)) months else NULL
+  lat <- lon <- NULL
+  if (identical(l$mode, "place")) {
+    lat <- suppressWarnings(as.numeric(l$latitude)); lon <- suppressWarnings(as.numeric(l$longitude))
+    if (length(lat) != 1L || length(lon) != 1L || is.na(lat) || is.na(lon)) {
+      return(list(status = "failed", message = "Enter a latitude and a longitude."))
+    }
+  }
+  first <- !file.exists(location_model_file())
+  pd_emit("stage", stage = "location",
+          label = if (first) "Downloading BirdNET's location model (about 46 MB, once)" else "Finding the species")
+  res <- tryCatch(
+    with_log_events(pamline::pam_species_list(cfg, latitude = lat, longitude = lon, months = months,
+                                              threshold = threshold, model_dir = location_model_dir())),
+    error = function(e) e)
+  if (inherits(res, "error")) return(list(status = "failed", message = conditionMessage(res)))
+  if (is.null(res)) return(list(status = "failed", message = "The location model was not downloaded."))
+
+  tab <- as.data.frame(res)[, c("scientific_name", "common_name", "probability", "n_points")]
+  tab$probability <- round(tab$probability, 4)
+  m <- loc_label_match(tab$scientific_name, location_labels_file(cfg))
+  wk <- attr(res, "weeks")
+  pd_emit("location_species", rows = tab, n_places = nrow(attr(res, "points")),
+          weeks = I(wk %||% integer()), threshold = threshold, mode = l$mode %||% "sites",
+          model_downloaded = first, labels_read = m$read, n_match = m$n_match,
+          not_in_model = I(m$missing))
+  list(status = "ok")
+}
+
+# Write the species the user kept (metadata/species_list.csv and .json). The app then
+# sets processing.species_list_file to the path returned here.
+job_location_apply <- function(cfg) {
+  l <- job$location %||% list()
+  rows <- l$rows
+  if (!is.data.frame(rows)) rows <- tryCatch(data.table::rbindlist(lapply(rows, as.data.frame), fill = TRUE), error = function(e) NULL)
+  if (is.null(rows) || !nrow(rows) || !"scientific_name" %in% names(rows)) {
+    return(list(status = "failed", message = "Choose at least one species."))
+  }
+  params <- list(mode = l$mode %||% "sites", latitude = l$latitude %||% NA, longitude = l$longitude %||% NA,
+                 months = I(as.integer(unlist(l$months))), threshold = l$threshold %||% 0.03,
+                 model = "BirdNET geo model v2.4",
+                 pamline = if (location_has_pamline()) as.character(utils::packageVersion("pamline")) else NULL)
+  csv <- loc_write_list(rows, params, cfg$paths$metadata)
+  pd_emit("location_applied", file = csv, config_value = loc_rel_path(csv, cfg$paths$project_root), n = nrow(rows))
+  list(status = "ok")
+}
+
 # Turn pamline's log messages into events while `expr` runs.
 # Last ERROR line pamline logged, so a failure message can say what went wrong.
 pd_state <- new.env()
@@ -1759,6 +1870,9 @@ result <- tryCatch(
          activity_run = job_activity_run(cfg),
          export_state = job_export_state(cfg),
          export_run = job_export_run(cfg),
+         location_state = job_location_state(cfg),
+         location_find = job_location_find(cfg),
+         location_apply = job_location_apply(cfg),
          occupancy_build = job_occupancy_build(cfg),
          occupancy_results = job_occupancy_results(cfg),
          model_input = job_model_input(cfg),

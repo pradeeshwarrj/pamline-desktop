@@ -6,6 +6,8 @@
   import StatTile from '$lib/components/StatTile.svelte';
   import Button from '$lib/components/Button.svelte';
   import Icon from '$lib/components/Icon.svelte';
+  import DataTable from '$lib/components/DataTable.svelte';
+  import type { Column } from '$lib/table';
   import { showFolder, openFile } from '$lib/backend/tauri';
   import { project } from '$lib/backend/project.svelte';
   import { report, loadReportPreview, writeReport } from '$lib/backend/report.svelte';
@@ -29,6 +31,17 @@
     })) : []
   );
   const fileLabel: Record<string, string> = { html: 'HTML', excel: 'Excel' };
+
+  type TopSpecies = { species: string; events: number; sites: number };
+  const speciesCols = $derived<Column<TopSpecies>[]>([
+    {
+      key: 'species', label: t('occupancy.colSpecies'), type: 'text',
+      value: (r) => splitSpecies(r.species).common,
+      searchText: (r) => { const n = splitSpecies(r.species); return `${n.common} ${n.scientific}`; }
+    },
+    { key: 'events', label: t('report.colEvents'), type: 'number', align: 'end' },
+    { key: 'sites', label: t('report.colSites'), type: 'number', align: 'end' }
+  ]);
 </script>
 
 <PageHeader stage="report" title={t('report.title')}
@@ -64,15 +77,16 @@
 
       {#if p.top_species.length}
         <Card title={t('report.speciesTitle')} hint={t('report.speciesHintLive')}>
-          <table>
-            <thead><tr><th>{t('occupancy.colSpecies')}</th><th>{t('report.colEvents')}</th><th>{t('report.colSites')}</th></tr></thead>
-            <tbody>
-              {#each p.top_species as sp (sp.species)}
+          <DataTable columns={speciesCols} rows={p.top_species} rowKey={(sp) => sp.species}>
+            {#snippet cell(sp, c, v)}
+              {#if c.key === 'species'}
                 {@const name = splitSpecies(sp.species)}
-                <tr><td>{name.common} <i class="muted">{name.scientific}</i></td><td>{sp.events}</td><td>{sp.sites}</td></tr>
-              {/each}
-            </tbody>
-          </table>
+                {name.common} <i class="muted">{name.scientific}</i>
+              {:else}
+                {v}
+              {/if}
+            {/snippet}
+          </DataTable>
         </Card>
       {/if}
     </div>
@@ -134,9 +148,6 @@
   .off .name { color: var(--muted); }
   .note { color: var(--muted); }
 
-  table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
-  th, td { text-align: left; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); }
-  th { color: var(--muted); font-weight: var(--weight-medium); }
 
   .checks { display: flex; flex-direction: column; }
   .checks label { display: flex; align-items: center; gap: var(--space-3); min-height: 40px; cursor: pointer; font-size: var(--text-sm); }

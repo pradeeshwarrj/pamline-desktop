@@ -11,7 +11,9 @@
   import { detectJob, isActive } from '$lib/backend/detect.svelte';
   import { filterJob } from '$lib/backend/filter.svelte';
   import { stdJob } from '$lib/backend/standardize.svelte';
-  import { scan, loadScan, runScan, depcheck, checkDeployments } from '$lib/backend/scan.svelte';
+  import DataTable from '$lib/components/DataTable.svelte';
+  import type { Column } from '$lib/table';
+  import { scan, loadScan, runScan, depcheck, checkDeployments, type DeploymentIssue } from '$lib/backend/scan.svelte';
   import { saveChanges } from '$lib/backend/settings.svelte';
   import { t } from '$lib/i18n';
 
@@ -86,9 +88,33 @@
   const issueList = $derived(
     s?.issues ? (Object.entries(s.issues) as [string, number][]).map(([id, n]) => ({ id, n })) : []
   );
-  const gridCols = $derived(s?.per_grid?.length ? Object.keys(s.per_grid[0]) : []);
   const header = (c: string) => c.replace(/_/g, ' ');
   const fmt = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v) ? v.slice(0, 16).replace('T', ' ') : String(v ?? ''));
+
+  // Columns of the tables. The deployment-sheet check sorts the severity by how serious it is and filters it by its
+  // word; the Rows and Expected columns only exist when some row has a value. The other two tables take their
+  // columns from the data, numbers right-aligned.
+  const sevRank = (sev: string) => (sev === 'ERROR' ? 0 : sev === 'WARN' ? 1 : 2);
+  const issueCols = $derived<Column<DeploymentIssue>[]>([
+    { key: 'severity', label: t('scan.sheetCols.severity'), type: 'text', fit: true, value: (r) => sevRank(r.severity), searchText: (r) => r.severity },
+    { key: 'check', label: t('scan.sheetCols.check'), type: 'text', value: (r) => r.check.replace(/_/g, ' '), searchText: (r) => `${r.check.replace(/_/g, ' ')} ${r.column ?? ''}` },
+    ...(hasRows ? [{ key: 'rows', label: t('scan.sheetCols.rows'), type: 'text' as const, nowrap: true }] : []),
+    { key: 'found', label: t('scan.sheetCols.found'), type: 'text' },
+    ...(hasExpected ? [{ key: 'expected', label: t('scan.sheetCols.expected'), type: 'text' as const }] : []),
+    { key: 'fix', label: t('scan.sheetCols.fix'), type: 'text' }
+  ]);
+  type Row = Record<string, unknown>;
+  const dataCols = (rows: Row[] | undefined): Column<Row>[] => {
+    const keys = rows?.length ? Object.keys(rows[0]) : [];
+    return keys.map((key): Column<Row> => {
+      const numeric = rows!.every((r) => r[key] == null || typeof r[key] === 'number');
+      return numeric
+        ? { key, label: header(key), type: 'number', align: 'end', nowrap: true }
+        : { key, label: header(key), type: 'text', nowrap: true };
+    });
+  };
+  const gridTableCols = $derived(dataCols(s?.per_grid));
+  const deploymentTableCols = $derived(dataCols(s?.deployment_issues));
 </script>
 
 <PageHeader stage="scan" title={t('scan.title')} intro={t('scan.intro')} />
@@ -151,32 +177,19 @@
             </button>
           {/each}
         </div>
-        <div class="table-wrap issues-table">
-          <table>
-            <thead>
-              <tr>
-                <th class="lvl">{t('scan.sheetCols.severity')}</th>
-                <th>{t('scan.sheetCols.check')}</th>
-                {#if hasRows}<th>{t('scan.sheetCols.rows')}</th>{/if}
-                <th>{t('scan.sheetCols.found')}</th>
-                {#if hasExpected}<th>{t('scan.sheetCols.expected')}</th>{/if}
-                <th>{t('scan.sheetCols.fix')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {#each shown as row, i (i)}
-                <tr>
-                  <td class="lvl"><Badge palette={sevPalette(row.severity)}>{row.severity}</Badge></td>
-                  <td><span class="chk">{row.check.replace(/_/g, ' ')}</span>{#if row.column}<span class="col">{row.column}</span>{/if}</td>
-                  {#if hasRows}<td class="rows">{row.rows ?? ''}</td>{/if}
-                  <td class="wrap">{row.found ?? ''}</td>
-                  {#if hasExpected}<td class="wrap">{row.expected ?? ''}</td>{/if}
-                  <td class="wrap">{row.fix ?? ''}</td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
+        <DataTable columns={issueCols} rows={shown} maxHeight={520} valign="top">
+          {#snippet cell(row, c)}
+            {#if c.key === 'severity'}
+              <Badge palette={sevPalette(row.severity)}>{row.severity}</Badge>
+            {:else if c.key === 'check'}
+              <span class="chk">{row.check.replace(/_/g, ' ')}</span>{#if row.column}<span class="col">{row.column}</span>{/if}
+            {:else if c.key === 'rows'}
+              {row.rows ?? ''}
+            {:else}
+              <div class="wrap">{c.key === 'found' ? row.found ?? '' : c.key === 'expected' ? row.expected ?? '' : row.fix ?? ''}</div>
+            {/if}
+          {/snippet}
+        </DataTable>
       {/if}
     {/if}
   </Card>
@@ -223,31 +236,17 @@
 
     {#if s.per_grid?.length}
       <Card title={t('scan.gridsTitle')} hint={t('scan.gridsHint')}>
-        <div class="table-wrap">
-          <table>
-            <thead><tr>{#each gridCols as c (c)}<th>{header(c)}</th>{/each}</tr></thead>
-            <tbody>
-              {#each s.per_grid as row, i (i)}
-                <tr>{#each gridCols as c (c)}<td>{fmt(row[c])}</td>{/each}</tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
+        <DataTable columns={gridTableCols} rows={s.per_grid} maxHeight={420}>
+          {#snippet cell(_row, _c, v)}{fmt(v)}{/snippet}
+        </DataTable>
       </Card>
     {/if}
 
     {#if s.deployment_issues?.length}
       <Card title={t('scan.deploymentTitle')} hint={t('scan.deploymentHint')}>
-        <div class="table-wrap">
-          <table>
-            <thead><tr>{#each Object.keys(s.deployment_issues[0]) as c (c)}<th>{header(c)}</th>{/each}</tr></thead>
-            <tbody>
-              {#each s.deployment_issues as row, i (i)}
-                <tr>{#each Object.keys(s.deployment_issues[0]) as c (c)}<td>{fmt(row[c])}</td>{/each}</tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
+        <DataTable columns={deploymentTableCols} rows={s.deployment_issues} maxHeight={420}>
+          {#snippet cell(_row, _c, v)}{fmt(v)}{/snippet}
+        </DataTable>
       </Card>
     {/if}
   {:else if scan.status === 'ready'}
@@ -272,22 +271,12 @@
   .name { font-weight: var(--weight-medium); }
   .ok .name { color: var(--muted); font-weight: var(--weight-regular); }
   .hint { color: var(--muted); }
-  .table-wrap { overflow-x: auto; max-height: 420px; }
   .filters { display: flex; flex-wrap: wrap; gap: var(--space-2); }
   .chip { border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 999px;
     padding: 4px 12px; font-size: var(--text-sm); cursor: pointer; }
   .chip.on { color: var(--fg, inherit); border-color: currentColor; font-weight: var(--weight-semibold); }
   .count { opacity: 0.7; margin-left: 4px; }
-  .issues-table { max-height: 520px; }
-  .issues-table table { table-layout: auto; width: 100%; }
-  .issues-table th { position: sticky; top: 0; background: var(--surface, var(--bg)); z-index: 1; }
-  .issues-table td, .issues-table th { vertical-align: top; text-align: left; }
-  .issues-table .lvl { width: 1%; white-space: nowrap; }
-  .issues-table .rows { white-space: nowrap; }
-  .issues-table .wrap { white-space: normal; overflow-wrap: anywhere; min-width: 160px; max-width: 360px; }
+  .wrap { white-space: normal; overflow-wrap: anywhere; min-width: 160px; max-width: 360px; }
   .chk { display: block; font-weight: var(--weight-medium); text-transform: capitalize; }
   .col { display: block; color: var(--muted); font-size: var(--text-xs, 12px); font-family: var(--font-mono); }
-  table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
-  th, td { text-align: left; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); white-space: nowrap; }
-  th { color: var(--muted); font-weight: var(--weight-medium); position: sticky; top: 0; background: var(--surface); }
 </style>

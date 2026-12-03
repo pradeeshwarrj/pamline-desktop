@@ -57,6 +57,8 @@ export interface ProjectFacts {
     thresholds_file: string | null;
     season_file: string | null;
     n_whitelist: number;
+    species_list_file: string | null;
+    n_species_list: number | null;
     n_blacklist: number;
     date_range: string[] | null;
   };

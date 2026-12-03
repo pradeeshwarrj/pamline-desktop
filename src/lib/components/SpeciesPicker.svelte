@@ -4,20 +4,26 @@
 -->
 <script lang="ts">
   import Button from './Button.svelte';
-  import type { ActivitySpecies } from '$lib/backend/activity.svelte';
   import { t } from '$lib/i18n';
 
-  let { species, selected = $bindable(), top = 12, warnAbove = 24 }: {
-    species: ActivitySpecies[];
+  /** What the picker needs of a species; `events` is the number shown on the right (see `right`). */
+  interface PickerSpecies { scientific_name: string; common_name: string | null; events: number }
+
+  let { species, selected = $bindable(), top = 12, warnAbove = 24, showTop = true, right }: {
+    species: PickerSpecies[];
     selected: string[];
     top?: number;
     warnAbove?: number;
+    /** show the "most detected" quick choice (off when the list has no such order) */
+    showTop?: boolean;
+    /** how to write the number on the right; default is the count with thousands separators */
+    right?: (s: PickerSpecies) => string;
   } = $props();
 
   let query = $state('');
   const shown = $derived.by(() => {
     const q = query.trim().toLowerCase();
-    return q ? species.filter((s) => `${s.common_name} ${s.scientific_name}`.toLowerCase().includes(q)) : species;
+    return q ? species.filter((s) => `${s.common_name ?? ''} ${s.scientific_name}`.toLowerCase().includes(q)) : species;
   });
   const chosen = $derived(new Set(selected));
 
@@ -32,7 +38,7 @@
 <div class="picker">
   <div class="bar">
     <input class="input" type="search" placeholder={t('activity.search')} aria-label={t('activity.search')} bind:value={query} />
-    <Button size="sm" onclick={pickTop}>{t('activity.top', { n: top })}</Button>
+    {#if showTop}<Button size="sm" onclick={pickTop}>{t('activity.top', { n: top })}</Button>{/if}
     <Button size="sm" onclick={pickAll}>{t('activity.all')}</Button>
     <Button size="sm" onclick={pickNone}>{t('activity.none')}</Button>
   </div>
@@ -42,9 +48,9 @@
     {#each shown as sp (sp.scientific_name)}
       <label class="row">
         <input type="checkbox" checked={chosen.has(sp.scientific_name)} onchange={(e) => toggle(sp.scientific_name, e.currentTarget.checked)} />
-        <span class="name">{sp.common_name}</span>
+        <span class="name">{sp.common_name ?? sp.scientific_name}</span>
         <i class="sci">{sp.scientific_name}</i>
-        <span class="events">{sp.events.toLocaleString()}</span>
+        <span class="events">{right ? right(sp) : sp.events.toLocaleString()}</span>
       </label>
     {:else}
       <p class="count">{t('activity.noMatch')}</p>

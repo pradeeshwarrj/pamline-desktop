@@ -10,6 +10,8 @@
     "prepare": "svelte-kit sync || echo ''",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
+    "test:table": "node scripts/test-table.ts",
+    "test:validate": "node scripts/test-validate-species.ts",
     "tauri": "tauri"
   },
   "license": "MIT",
