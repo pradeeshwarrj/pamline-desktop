@@ -100,7 +100,8 @@
       {:else}
         <Badge palette="peach">{t('project.audioMissing', { folder: f.audio_folder })}</Badge>
       {/if}
-      <Badge palette={f.scanned ? 'mint' : undefined}>{f.scanned ? t('project.scanned') : t('project.notScanned')}</Badge>
+      {#if f.scanned && f.scan_stale}<Badge palette="peach">{t('project.scanStale')}</Badge>
+      {:else}<Badge palette={f.scanned ? 'mint' : undefined}>{f.scanned ? t('project.scanned') : t('project.notScanned')}</Badge>{/if}
       {#if f.model_found}<Badge palette="mint">{t('project.modelOk')}</Badge>
       {:else}<Badge palette="peach">{t('project.modelMissing', { file: f.model_file ?? '' })}</Badge>{/if}
     </div>

@@ -24,7 +24,11 @@ makes small adjustments inside its own R session (`pamline_patches.R`).
 | `standardize.R` | The Standardize jobs (they count files as pamline reads and writes them). |
 | `pamline_patches.R` | App-side adjustments to pamline (for example Python's location on Windows). |
 | `download_model.py` | Downloads BirdNET's global model (standard library only). |
-| `tests/` | Tests of the helpers: `Rscript bridge/tests/test_protocol.R`, `test_config_edit.R`. |
+| `location_helpers.R` | The pieces of the species list: places, months, matching the geomodel's species to the detection model's names, the file the list is saved in. |
+| `geomodel_v4.py` | Runs BirdNET Geomodel V4.0 for the places and weeks (all 48 weeks for the whole year). |
+| `download_location_model.py`, `fetch_file.py` | Download the location models (v2.4 from Zenodo, V4.0 from GitHub with a SHA-256 check) and resume after a dropped connection. |
+| `data/` | `birdnet_taxonomy_aliases.csv`: former scientific names of the geomodel's species (built by `build_aliases.py` from BirdNET+ Taxonomy v0.5). |
+| `tests/` | Tests of the helpers: `Rscript bridge/tests/test_protocol.R`, `test_config_edit.R`, `test_location_helpers.R` and the other `test_*.R`; `python bridge/tests/test_fetch_file.py`, `test_download_location_model.py`, `test_geomodel_v4.py`. |
 
 ## Jobs
 
@@ -42,6 +46,11 @@ makes small adjustments inside its own R session (`pamline_patches.R`).
 | `detect` | BirdNET detection (scans first if needed). |
 | `process`, `process_results` | Clean detections; read the result. |
 | `validation_state`, `validation_draw`, `validation_metrics` | Validation samples, drawing a round, precision tables. |
+| `recall_state`, `recall_draw`, `recall_report` | Recall check: the random segments and the answers, drawing a round (clips and spectrograms), recall and precision tables. |
+| `calibration_results`, `calibrate`, `calibration_apply` | Calibrate: score thresholds per species from the Validate answers, and letting Process use them. |
+| `location_state`, `location_download`, `location_find`, `location_apply` | Species for my study area: what is ready, download a location model, find the species of a place, save the list. |
+| `activity_state`, `activity_run` | Activity patterns, the date-by-hour heatmap and richness. |
+| `export_state`, `export_run` | Export as a pamDP data package or Darwin Core. |
 | `soundscape`, `soundscape_results`, `soundscape_vis` | Acoustic indices per site and day/night; plots and HTML report (needs the `soundecology` R package in the runtime). |
 | `occupancy_build`, `occupancy_results`, `model_input` | Detection histories and the input for occupancy models. |
 | `report_preview`, `report` | What a report would contain; write it (HTML, Excel). |

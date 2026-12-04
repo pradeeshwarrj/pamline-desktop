@@ -6,9 +6,10 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { inApp, runtimeInfo, runJob, pickSavePath, showFolder, failureMessage } from './tauri';
+import { APP_VERSION } from '$lib/appVersion';
 
 export const appInfo = $state({
-  app: '',                              // this app's version
+  app: APP_VERSION,                     // this app's version (from package.json; inside the app the app's own is read at start)
   pamline: '',                          // pamline's version in the analysis engine (known after a project is read)
   runtimeFound: null as boolean | null, // null = not asked yet
   runtimeMessage: '',

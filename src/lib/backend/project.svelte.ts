@@ -39,6 +39,7 @@ export interface ProjectFacts {
   n_labels: number | null;
   settings: Setting[];
   scanned: boolean;
+  scan_stale?: boolean;
   deployment_sheet: string;
   deployment_sheet_found: boolean;
   model_file: string | null;

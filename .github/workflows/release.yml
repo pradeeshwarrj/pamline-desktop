@@ -129,9 +129,11 @@ jobs:
           releaseName: "pamline __VERSION__"
           releaseBody: |
             pamline Desktop 1.1.0, for pamline 1.1.0: a species list for your
-            study area, sort and filter menus in every table, and a species
-            chooser in the Validate step. The analysis engine is rebuilt, so
-            the first start sets it up again.
+            study area from BirdNET's Geomodel V4.0 (or the older v2.4 model),
+            a Recall step that estimates how many calls BirdNET misses, sort
+            and filter menus in every table, and a species chooser in the
+            Validate step. The analysis engine is rebuilt, so the first start
+            sets it up again.
             Install, then start pamline. The first start sets up the analysis
             engine once (1-5 minutes, no internet needed).
             Please cite pamline (and BirdNET) when you use it: see "Citing"

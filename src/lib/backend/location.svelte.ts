@@ -8,9 +8,22 @@
 import { runJob, stopJob, failureMessage, type JobEvent } from './tauri';
 import { saveChanges } from './settings.svelte';
 
-export interface LocationInfo {
-  /** false when the engine's pamline is too old for pam_species_list() */
+/** A location model the card offers: BirdNET Geomodel V4.0 (the default) or the v2.4 model. */
+export type LocationModelId = 'v4.0' | 'v2.4';
+
+export interface LocationModelInfo {
+  id: LocationModelId;
+  label: string;
+  ready: boolean;
+  mb: number;
+  /** false when the engine cannot run it (v2.4 needs a pamline with pam_species_list) */
   available: boolean;
+}
+
+export interface LocationInfo {
+  /** false only when no model can be run at all */
+  available: boolean;
+  models: LocationModelInfo[];
   model_ready: boolean;
   model_dir: string;
   model_mb: number;
@@ -32,21 +45,32 @@ export interface LocationRow {
   common_name: string | null;
   probability: number;
   n_points: number;
+  /** V4.0 only: the geomodel's id and its own scientific name (the row carries the detection model's) */
+  birdnet_id?: string;
+  v4_scientific_name?: string;
 }
 
 export interface LocationResult {
+  model: LocationModelId;
   n_places: number;
   weeks: number[];
   threshold: number;
   mode: 'sites' | 'place';
   model_downloaded: boolean;
   labels_read: boolean;
-  /** how many of the listed species the detection model's labels contain */
+  /** v2.4: how many of the listed species the detection model's labels contain */
   n_match: number | null;
   not_in_model: string[];
+  /** V4.0: species the model found, how many of them the detection model cannot detect (left out of the rows),
+   *  and the species of the detection model the geomodel does not know (so a list cannot hold them) */
+  n_found?: number;
+  n_not_in_model?: number | null;
+  n_unmatched?: number;
+  unmatched?: string[];
 }
 
 export interface LocationQuery {
+  model: LocationModelId;
   mode: 'sites' | 'place';
   latitude?: number;
   longitude?: number;
@@ -65,7 +89,9 @@ export const location = $state({
   saved: '',
   /** the location model's download (like BirdNET's own model on the Project step) */
   downloading: false,
-  phase: '' as '' | 'download' | 'extract' | 'done',
+  /** which model is being downloaded */
+  downloadModel: 'v4.0' as LocationModelId,
+  phase: '' as '' | 'download' | 'extract' | 'verify' | 'done',
   done: 0,
   total: 0,
   downloadMessage: '',
@@ -75,12 +101,12 @@ export const location = $state({
 const busy = () => location.status === 'finding' || location.status === 'saving' || location.downloading;
 
 /** Download BirdNET's location model once (shared by all projects), with progress. */
-export async function downloadLocationModel(project: string) {
+export async function downloadLocationModel(project: string, model: LocationModelId) {
   if (!project || busy()) return;
-  Object.assign(location, { downloading: true, phase: 'download', done: 0, total: 0, downloadMessage: '', downloadId: '' });
+  Object.assign(location, { downloading: true, downloadModel: model, phase: 'download', done: 0, total: 0, downloadMessage: '', downloadId: '' });
   try {
     const events = await runJob(
-      { job: 'location_download', project },
+      { job: 'location_download', project, location: { model } },
       (e) => {
         if (e.type === 'download') {
           location.phase = e.phase as typeof location.phase;
@@ -96,7 +122,8 @@ export async function downloadLocationModel(project: string) {
     const finished = events.find((e) => e.type === 'finished');
     const exit = events.find((e) => e.type === 'exit');
     if (state) location.info = state as unknown as LocationInfo;
-    if (!(finished?.status === 'ok' && location.info?.model_ready) && !exit?.stopped) {
+    const ready = location.info?.models.find((m) => m.id === model)?.ready;
+    if (!(finished?.status === 'ok' && ready) && !exit?.stopped) {
       location.downloadMessage = failureMessage(events, 'The location model could not be downloaded.');
     }
   } catch (e) {
@@ -144,7 +171,11 @@ export async function findSpecies(project: string, query: LocationQuery) {
       location.rows = rows;
       location.result = result;
       location.query = query;
-      if (result.model_downloaded && location.info) location.info.model_ready = true;
+      if (result.model_downloaded && location.info) {
+        location.info.model_ready = true;
+        const m = location.info.models.find((x) => x.id === result.model);
+        if (m) m.ready = true;
+      }
     } else {
       location.message = failureMessage(events, 'The species could not be found.');
     }

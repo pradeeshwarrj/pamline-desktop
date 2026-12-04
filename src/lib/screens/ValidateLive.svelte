@@ -13,9 +13,10 @@
   import { showFolder } from '$lib/backend/tauri';
   import { project } from '$lib/backend/project.svelte';
   import SpeciesBar from '$lib/components/SpeciesBar.svelte';
+  import SpeciesCombobox from '$lib/components/SpeciesCombobox.svelte';
   import {
     validation, loadValidation, drawRound, saveAnswer, nextOpen, step, setSpecies, goNextSpecies, goPreviousSpecies,
-    loadMetrics, setReviewer, clipUrl, specUrl, commonOf, type Verdict, type SpeciesPrecision
+    loadMetrics, setReviewer, clipUrl, specUrl, type Verdict, type SpeciesPrecision
   } from '$lib/backend/validation.svelte';
   import { speciesList, visibleIndices, positionIn, nextSpecies } from '$lib/validateSpecies';
   import { accentStyle, type Palette } from '$lib/config/stages';
@@ -91,6 +92,10 @@
 
   // ---- answering ----
   let trueSpecies = $state('');
+  // the model's species, with the two answers that are not a species (as they were saved before)
+  const NONE_LABEL = '(none: noise or no animal sound)';
+  const OTHER_LABEL = '(other / unknown)';
+  const speciesChoices = $derived([...(info?.labels ?? []), NONE_LABEL, OTHER_LABEL]);
   let note = $state('');
   let speciesInput = $state<HTMLInputElement | null>(null);
 
@@ -283,14 +288,11 @@
         {#if answer?.verdict === 'incorrect'}
           <div class="which" style={accentStyle('peach')}>
             <label for="truesp">{t('validate.whatIsIt')}</label>
-            <input id="truesp" class="input" list="species-list" bind:this={speciesInput} bind:value={trueSpecies}
-              placeholder={t('validate.chooseSpecies')}
-              onkeydown={(e) => e.key === 'Enter' && confirmWrong()} />
-            <datalist id="species-list">
-              <option value="(none: noise or no animal sound)"></option>
-              {#each info?.labels ?? [] as label (label)}<option value={label}>{commonOf(label)}</option>{/each}
-              <option value="(other / unknown)"></option>
-            </datalist>
+            <div class="pick">
+              <SpeciesCombobox id="truesp" labels={speciesChoices} bind:value={trueSpecies} bind:inputEl={speciesInput}
+                placeholder={t('validate.chooseSpecies')} fill={(label) => label}
+                onpick={() => {}} onfree={confirmWrong} onempty={confirmWrong} />
+            </div>
             <Button variant="accent" onclick={confirmWrong}>{t('validate.saveNext')}</Button>
           </div>
         {/if}
@@ -419,7 +421,7 @@
     padding: var(--space-3) var(--space-4); border-radius: var(--radius-xl);
     background: var(--accent-tint); color: var(--accent-ink); font-weight: var(--weight-semibold);
   }
-  .which input { flex: 1; min-width: 220px; width: auto; background: var(--surface); color: var(--ink); font-weight: var(--weight-regular); }
+  .which .pick { flex: 1; min-width: 220px; }
   .note { display: flex; flex-direction: column; gap: var(--space-1); }
   .nav { display: flex; justify-content: space-between; align-items: center; }
 

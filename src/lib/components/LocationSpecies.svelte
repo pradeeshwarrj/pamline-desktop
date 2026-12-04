@@ -9,18 +9,33 @@
   import SpeciesPicker from './SpeciesPicker.svelte';
   import { project } from '$lib/backend/project.svelte';
   import ProgressBar from './ProgressBar.svelte';
-  import { location, loadLocation, findSpecies, useList, removeList, downloadLocationModel, stopLocationDownload } from '$lib/backend/location.svelte';
+  import { location, loadLocation, findSpecies, useList, removeList, downloadLocationModel, stopLocationDownload, type LocationModelId } from '$lib/backend/location.svelte';
   import { t } from '$lib/i18n';
 
   const info = $derived(location.info);
   const monthNames = t('location.monthsShort').split(',');
 
+  // BirdNET Geomodel V4.0 is the default; the v2.4 model of the BirdNET Analyzer stays available.
+  const DEFAULT_THRESHOLD: Record<LocationModelId, string> = { 'v4.0': '0.1', 'v2.4': '0.03' };
+  let model = $state<LocationModelId>('v4.0');
+  let thresholdEdited = false;
   let mode = $state<'sites' | 'place'>('sites');
   let lat = $state('');
   let lon = $state('');
   let wholeYear = $state(true);
   let months = $state<number[]>([]);
-  let threshold = $state('0.03');
+  let threshold = $state(DEFAULT_THRESHOLD['v4.0']);
+
+  const models = $derived(info?.models ?? []);
+  const current = $derived(models.find((m) => m.id === model));
+  const modelReady = $derived(current ? current.ready : false);
+  const downloadingThis = $derived(location.downloading && location.downloadModel === model);
+
+  // the threshold box follows the model until the user has typed in it
+  function chooseModel(id: LocationModelId) {
+    model = id;
+    if (!thresholdEdited) threshold = DEFAULT_THRESHOLD[id];
+  }
   let selected = $state<string[]>([]);
   let confirming = $state(false);
   let seeded = false;
@@ -66,7 +81,9 @@
   const pickerRows = $derived(
     location.rows.map((r) => ({ scientific_name: r.scientific_name, common_name: r.common_name, events: r.probability }))
   );
-  const chance = (s: { events: number }) => (s.events < 0.01 ? '<1%' : `${Math.round(s.events * 100)}%`);
+  // v2.4 gives a chance, V4.0 a score of how often the species is encountered (shown as a number)
+  const chance = $derived((s: { events: number }) =>
+    location.result?.model === 'v4.0' ? s.events.toFixed(2) : s.events < 0.01 ? '<1%' : `${Math.round(s.events * 100)}%`);
 
   function toggleMonth(m: number) {
     months = months.includes(m) ? months.filter((x) => x !== m) : [...months, m].sort((a, b) => a - b);
@@ -74,6 +91,7 @@
 
   function find() {
     findSpecies(project.folder, {
+      model,
       mode,
       latitude: mode === 'place' ? Number(lat) : undefined,
       longitude: mode === 'place' ? Number(lon) : undefined,
@@ -100,6 +118,18 @@
     <p class="muted">{t('location.needsNewer')}</p>
   {:else}
     <div class="form">
+      <fieldset class="group">
+        <legend>{t('location.model')}</legend>
+        <div class="seg" role="radiogroup" aria-label={t('location.model')}>
+          <button type="button" role="radio" aria-checked={model === 'v4.0'} class:on={model === 'v4.0'}
+            onclick={() => chooseModel('v4.0')}>{t('location.modelV4')}</button>
+          <button type="button" role="radio" aria-checked={model === 'v2.4'} class:on={model === 'v2.4'}
+            disabled={models.length > 0 && !models.find((m) => m.id === 'v2.4')?.available}
+            onclick={() => chooseModel('v2.4')}>{t('location.modelV2')}</button>
+        </div>
+        <span class="muted">{t(model === 'v4.0' ? 'location.modelV4Hint' : 'location.modelV2Hint')}</span>
+      </fieldset>
+
       <fieldset class="group">
         <legend>{t('location.where')}</legend>
         <div class="seg" role="radiogroup" aria-label={t('location.where')}>
@@ -151,26 +181,28 @@
       </fieldset>
 
       <label class="field narrow" for="loc-thr">{t('location.threshold')}
-        <input id="loc-thr" class="input" inputmode="decimal" bind:value={threshold} />
+        <input id="loc-thr" class="input" inputmode="decimal" bind:value={threshold} oninput={() => (thresholdEdited = true)} />
         {#if !thresholdOk}<span class="problem">{t('location.thresholdBad')}</span>
-        {:else}<span class="muted">{t('location.thresholdHint')}</span>{/if}
+        {:else}<span class="muted">{t(model === 'v4.0' ? 'location.thresholdHintV4' : 'location.thresholdHint')}</span>{/if}
       </label>
     </div>
 
-    {#if info && !info.model_ready}
+    {#if current && !current.ready}
       <div class="download">
-        {#if location.downloading}
-          <ProgressBar percent={location.phase === 'extract' ? 100 : percent} label={t('location.downloading')} />
+        {#if downloadingThis}
+          <ProgressBar percent={location.phase === 'extract' || location.phase === 'verify' ? 100 : percent} label={t('location.downloading')} />
           <div class="actions">
             <span class="muted">
-              {location.phase === 'extract' ? t('location.unpacking') : t('location.downloadingOf', { done: mb(location.done), total: mb(location.total) })}
+              {location.phase === 'extract' ? t('location.unpacking')
+                : location.phase === 'verify' ? t('location.verifying')
+                : t('location.downloadingOf', { done: mb(location.done), total: mb(location.total) })}
             </span>
             <Button size="sm" onclick={stopLocationDownload}>{t('location.cancelDownload')}</Button>
           </div>
         {:else}
-          <p class="muted">{t('location.modelNeeded', { mb: info.model_mb })}</p>
+          <p class="muted">{t('location.modelNeeded', { model: current.label, mb: current.mb, source: model === 'v4.0' ? 'github.com' : 'zenodo.org' })}</p>
           <div class="actions">
-            <Button variant="primary" onclick={() => downloadLocationModel(project.folder)} disabled={busy || !project.folder}>
+            <Button variant="primary" onclick={() => downloadLocationModel(project.folder, model)} disabled={busy || !project.folder}>
               {location.downloadMessage ? t('location.downloadAgain') : t('location.download')}
             </Button>
           </div>
@@ -179,7 +211,7 @@
       </div>
     {/if}
     <div class="actions">
-      <Button variant="primary" onclick={find} disabled={!valid || busy || !project.folder || (!!info && !info.model_ready)}>
+      <Button variant="primary" onclick={find} disabled={!valid || busy || !project.folder || (!!info && !modelReady)}>
         {location.status === 'finding' ? t('location.finding') : t('location.find')}
       </Button>
     </div>
@@ -187,10 +219,18 @@
 
     {#if res && location.rows.length}
       <div class="results">
-        <p class="found">{t('location.found', { n: location.rows.length, places: res.n_places })}</p>
-        <p class="muted">{t('location.estimate')}</p>
+        <p class="found">{t('location.found', { n: location.rows.length, places: res.n_places })}
+          <span class="by">· {res.model === 'v4.0' ? t('location.modelV4Short') : t('location.modelV2Short')}</span></p>
+        <p class="muted">{t(res.model === 'v4.0' ? 'location.estimateV4' : 'location.estimate')}</p>
         <SpeciesPicker species={pickerRows} bind:selected showTop={false} warnAbove={Infinity} right={chance} />
-        {#if res.labels_read && res.n_match != null}
+        {#if res.model === 'v4.0'}
+          {#if res.labels_read}
+            {#if res.n_not_in_model}<p class="muted">{t('location.v4Left', { n: res.n_not_in_model })}</p>{/if}
+            {#if res.n_unmatched}<p class="muted">{t('location.v4Unmatched', { n: res.n_unmatched, names: names(res.unmatched ?? []) + ((res.n_unmatched ?? 0) > (res.unmatched?.length ?? 0) ? ', …' : '') })}</p>{/if}
+          {:else}
+            <p class="problem">{t('location.v4NotChecked')}</p>
+          {/if}
+        {:else if res.labels_read && res.n_match != null}
           <p class="muted">{t('location.match', { n: res.n_match, total: location.rows.length })}
             {#if res.not_in_model.length}{t('location.matchSome', { names: names(res.not_in_model) })}{/if}</p>
         {:else if !res.labels_read}
@@ -250,6 +290,7 @@
   .download .actions { margin-top: 0; }
   .results { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-3); }
   .found { margin: 0; font-weight: var(--weight-semibold); }
+  .found .by { font-weight: var(--weight-regular); color: var(--muted); font-size: var(--text-sm); }
   .current { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-3); font-size: var(--text-sm);
     overflow-wrap: anywhere; }
   p { margin: 0; }

@@ -16,6 +16,7 @@
   import { stdJob, standardize } from '$lib/backend/standardize.svelte';
   import { processJob } from '$lib/backend/process.svelte';
   import { validation } from '$lib/backend/validation.svelte';
+  import { recall } from '$lib/backend/recall.svelte';
   import { occupancy } from '$lib/backend/occupancy.svelte';
   import { calibration } from '$lib/backend/calibrate.svelte';
   import { activity } from '$lib/backend/activity.svelte';
@@ -51,6 +52,11 @@
     if (samples.length) {
       const answered = samples.filter((s) => validation.answers[s.sample_id]).length;
       out.validate = answered === samples.length ? { done: true } : { note: `${answered}/${samples.length}` };
+    }
+    const segs = recall.info?.segments ?? [];
+    if (segs.length) {
+      const annotated = segs.filter((s) => recall.answers[s.segment_id]).length;
+      out.recall = annotated === segs.length ? { done: true } : { note: `${annotated}/${segs.length}` };
     }
     if (calibration.info?.applied) out.calibrate = { done: true };
     if (Object.values(activity.results).some(Boolean)) out.activity = { done: true };
@@ -116,7 +122,7 @@
     <ThemeSwitch />
     {#if !inApp}
       <span class="version">{t('app.version')}</span>
-      <p class="cite"><b>{t('app.citeLabel')}</b><br />{t('app.cite', { version: '1.1.0' })}</p>
+      <p class="cite"><b>{t('app.citeLabel')}</b><br />{t('app.cite', { version: appInfo.app })}</p>
     {:else}
       {#if appInfo.runtimeFound === false}
         <span class="version warn" title={appInfo.runtimeMessage}>{t('app.runtimeMissing')}</span>
@@ -124,7 +130,7 @@
       <span class="version">
         {t('app.versionLine', { app: appInfo.app || '–' })}{appInfo.pamline ? ` · pamline ${appInfo.pamline}` : ''}
       </span>
-      <p class="cite"><b>{t('app.citeLabel')}</b><br />{t('app.cite', { version: appInfo.app || '1.1.0' })}</p>
+      <p class="cite"><b>{t('app.citeLabel')}</b><br />{t('app.cite', { version: appInfo.app || '–' })}</p>
       <button class="link" onclick={() => saveDiagnostics(project.folder, { title: t('app.diagnosticsTitle'), kind: t('app.textFiles') })}
         disabled={appInfo.diagnosticsBusy}>
         {appInfo.diagnosticsBusy ? t('app.diagnosticsBusy') : t('app.diagnostics')}

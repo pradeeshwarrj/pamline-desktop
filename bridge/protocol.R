@@ -39,10 +39,12 @@ pd_norm <- function(p) normalizePath(path.expand(p), winslash = "/", mustWork = 
 #' If the file pins `paths: project_root:` to an absolute folder, that folder.
 #' Otherwise the folder above `config/` when the file sits in a folder called
 #' config, or else the folder holding the file (relative folders in the file
-#' are resolved from there).
+#' are resolved from there). A pinned folder that is not there any more (the
+#' project was moved to another drive, or the disk is not plugged in) is not
+#' used: the job could not work in it, so the file's own project folder is.
 pd_config_root <- function(config) {
   pinned <- tryCatch(yaml::read_yaml(config)$paths$project_root, error = function(e) NULL)
-  if (pd_is_absolute(pinned)) return(pd_norm(pinned))
+  if (pd_is_absolute(pinned) && dir.exists(pd_norm(pinned))) return(pd_norm(pinned))
   pd_derive_root(config)
 }
 
@@ -51,6 +53,28 @@ pd_config_root <- function(config) {
 pd_derive_root <- function(target) {
   dir <- dirname(pd_norm(target))
   if (tolower(basename(dir)) == "config") dirname(dir) else dir
+}
+
+#' Was the last scan made for another recordings folder?
+#'
+#' The scan table keeps the full path of every recording. When the project is moved
+#' (or the recordings folder is changed) those paths no longer start with the folder in
+#' the settings, and the later steps cannot match the recordings to their results.
+#' @param first_path a file path from the scan table
+#' @param audio_dir the recordings folder in the settings
+pd_scan_stale <- function(first_path, audio_dir) {
+  if (length(first_path) != 1 || is.na(first_path) || !nzchar(first_path) || !length(audio_dir) || is.na(audio_dir[1]) || !nzchar(audio_dir[1])) return(FALSE)
+  tidy <- function(p) sub("/+$", "", gsub("\\\\", "/", pd_norm(p)))
+  !startsWith(tolower(tidy(first_path)), paste0(tolower(tidy(audio_dir)), "/"))
+}
+
+#' First recording path of the scan table (NA when there is none).
+pd_scan_first_path <- function(master_path) {
+  if (!file.exists(master_path)) return(NA_character_)
+  tryCatch({
+    one <- data.table::fread(master_path, select = "file_path", nrows = 1L)
+    if (nrow(one)) as.character(one$file_path[1]) else NA_character_
+  }, error = function(e) NA_character_)
 }
 
 #' Find a project's settings (config) file.

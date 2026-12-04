@@ -26,6 +26,8 @@
   const scanning = $derived(scan.status === 'scanning');
   const busy = $derived(isActive(detectJob.status) || isActive(filterJob.status) || isActive(stdJob.status));
   let force = $state(false);
+  // a scan made for another folder must be read again
+  $effect(() => { if (s?.stale) force = true; });
   let showLog = $state(false);
   const checking = $derived(depcheck.status === 'checking');
   const dc = $derived(depcheck.result);
@@ -125,6 +127,7 @@
   </Card>
 {:else}
   <Card title={t('scan.runTitle')} hint={s?.audio_folder ? t('scan.folder', { folder: s.audio_folder }) : ''}>
+    {#if s?.stale}<p class="problem" role="alert">{t('scan.stale')}</p>{/if}
     <label class="check"><input type="checkbox" bind:checked={force} /> {t('scan.force')}</label>
     <div class="actions">
       <Button variant="primary" size="lg" onclick={start} disabled={scanning || busy}>

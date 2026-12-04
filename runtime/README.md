@@ -22,7 +22,8 @@ library, no `.Rprofile`).
 
 BirdNET's own model is **not** part of the runtime: it is non-commercially
 licensed, so the user downloads it from inside the app
-(`bridge/download_model.py`).
+(`bridge/download_model.py`). The location models for the species list are
+downloaded the same way (`bridge/download_location_model.py`).
 
 ## Build and test it
 

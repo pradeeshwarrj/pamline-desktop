@@ -1,10 +1,10 @@
 """
 Download one file for pamline Desktop, resuming after dropped connections.
 
-    python fetch_file.py --url <url> --dest <file> [--md5 <hex>] [--size <bytes>]
+    python fetch_file.py --url <url> --dest <file> [--md5 <hex>] [--sha256 <hex>] [--size <bytes>]
 
 Writes <file>.part while downloading and renames it to <file> once it is
-complete and its MD5 checksum matches (when one is given). If the connection
+complete and its MD5 / SHA-256 checksum matches (when one is given). If the connection
 drops, it waits and carries on from where it stopped (HTTP Range), up to
 --attempts tries in a row without progress. An existing <file>.part is resumed.
 
@@ -32,16 +32,26 @@ def emit(**fields):
     print("@@PAM " + json.dumps(fields), flush=True)
 
 
-def md5_of(path):
-    h = hashlib.md5()
+def digest_of(path, algorithm):
+    h = hashlib.new(algorithm)
     with open(path, "rb") as f:
         for block in iter(lambda: f.read(1024 * 1024), b""):
             h.update(block)
     return h.hexdigest()
 
 
-def fetch(url, part, size_hint, attempts, pause):
-    """Fill `part` to the full size, resuming as often as needed. Returns the total size."""
+def md5_of(path):
+    return digest_of(path, "md5")
+
+
+def sha256_of(path):
+    return digest_of(path, "sha256")
+
+
+def fetch(url, part, size_hint, attempts, pause, report=True):
+    """Fill `part` to the full size, resuming as often as needed. Returns the total size.
+
+    report=False keeps the progress lines back (for a small file next to a big one)."""
     total = size_hint or 0
     stalled = 0
     last_emit = 0.0
@@ -73,7 +83,7 @@ def fetch(url, part, size_hint, attempts, pause):
                         out.write(block)
                         pos += len(block)
                         now = time.monotonic()
-                        if now - last_emit >= 0.3:
+                        if report and now - last_emit >= 0.3:
                             last_emit = now
                             emit(type="download", phase="download", done=pos, total=max(total, pos))
         except (urllib.error.URLError, ConnectionError, TimeoutError, OSError, ValueError) as err:
@@ -83,7 +93,8 @@ def fetch(url, part, size_hint, attempts, pause):
         else:
             problem = None
         size_now = os.path.getsize(part) if os.path.exists(part) else 0
-        emit(type="download", phase="download", done=size_now, total=max(total, size_now))
+        if report:
+            emit(type="download", phase="download", done=size_now, total=max(total, size_now))
         if total and size_now >= total:
             return total
         if not total and problem is None:
@@ -101,6 +112,7 @@ def main():
     ap.add_argument("--url", required=True)
     ap.add_argument("--dest", required=True)
     ap.add_argument("--md5", default="")
+    ap.add_argument("--sha256", default="")
     ap.add_argument("--size", type=int, default=0)
     ap.add_argument("--attempts", type=int, default=8)
     ap.add_argument("--pause", type=float, default=2.0)
@@ -113,6 +125,10 @@ def main():
         fetch(args.url, part, args.size, args.attempts, args.pause)
         emit(type="download", phase="verify")
         if args.md5 and md5_of(part).lower() != args.md5.lower():
+            os.remove(part)
+            raise RuntimeError("The downloaded file did not match its checksum and was not kept. Try again; "
+                               "if it keeps failing, the source file may have changed.")
+        if args.sha256 and sha256_of(part).lower() != args.sha256.lower():
             os.remove(part)
             raise RuntimeError("The downloaded file did not match its checksum and was not kept. Try again; "
                                "if it keeps failing, the source file may have changed.")

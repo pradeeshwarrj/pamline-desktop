@@ -7,6 +7,8 @@ import { runJob, failureMessage } from './tauri';
 export interface ScanSummary {
   available: boolean;
   updated?: string;
+  /** the scan was made for another recordings folder (the project was moved) */
+  stale?: boolean;
   audio_folder: string;
   metadata_folder?: string;
   n_files?: number;

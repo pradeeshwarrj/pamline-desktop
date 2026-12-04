@@ -35,6 +35,12 @@ jobs:
       - name: Validate species chooser
         run: pnpm test:validate
 
+      - name: Recall annotations
+        run: pnpm test:recall
+
+      - name: Time zone suggestions
+        run: pnpm test:timezones
+
       - name: Linux libraries for the app window
         run: |
           sudo apt-get update
@@ -109,3 +115,5 @@ jobs:
           Rscript bridge/tests/test_soundscape_plots.R
           python bridge/tests/test_fetch_file.py
           python bridge/tests/test_download_location_model.py
+          python -m pip install --quiet numpy
+          python bridge/tests/test_geomodel_v4.py

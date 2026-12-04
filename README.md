@@ -26,9 +26,9 @@ Bio, H, M, NDSI), with 24-hour diel profiles, day and night box plots and an HTM
 report.
 
 **Version 1.1.0** matches pamline 1.1.0. It adds a species list for your study
-area (BirdNET's location model), a menu in every table column to sort and filter,
-and a species chooser in the Validate step. Version 1.0.0 was the first stable
-release. See [CHANGELOG.md](CHANGELOG.md) for what is new, and
+area (BirdNET's Geomodel V4.0 or the older v2.4 location model), a menu in
+every table column to sort and filter, and a species chooser in the Validate
+step. Version 1.0.0 was the first stable release. See [CHANGELOG.md](CHANGELOG.md) for what is new, and
 [How to cite](#citing-pamline-desktop-pamline-and-birdnet) if you use it in your
 work.
 
@@ -101,8 +101,8 @@ The installers are not yet signed, so your system will warn you:
 On the **Project** step press **Try with example data**. pamline builds a small
 ready-made project in your Documents folder: six short tones, a deployment sheet,
 a settings file and a small detections file. You can see how the steps work
-before using your own recordings. Scan, Process, Validate, Calibrate, Occupancy,
-Activity, Report and Export work on it; Detect needs a model.
+before using your own recordings. Scan, Process, Validate, Recall, Calibrate,
+Occupancy, Activity, Report and Export work on it; Detect needs a model.
 
 ## Quick Start
 
@@ -115,7 +115,9 @@ project above.
 ### 2. Set the recordings folder, deployment sheet and model
 
 On the same screen set the **recordings folder**, the **deployment sheet** and the
-**BirdNET model**, then press **Save to config.yml**. The less common settings
+**BirdNET model**, then press **Save to config.yml**. The **time zone of the
+recorders** box suggests zone names while you type and shows the zone's offset
+from UTC; pamline reads the time in each file name as local time in that zone. The less common settings
 (file name pattern, species filters, BirdNET speed, validation sampling, export
 defaults and more) are under **More settings**.
 
@@ -148,6 +150,7 @@ records the project folder, so the paths inside still work.
 | A | **Detect** | `pam_detect()` | Runs BirdNET on all recordings in parallel batches; progress is saved after every batch, so a stopped run continues where it stopped |
 | A | **Process** | `pam_process_detections()` | Cleans the detections: merges overlaps, applies confidence, species and date rules |
 | A | **Validate** | `pam_validation_draw()`, `pam_validation_export()`, `pam_validation_metrics()` | Draws events for review (stratified, random or rare species), shows the clip and its spectrogram, and calculates precision by species and confidence |
+| A | **Recall** | `pam_recall_draw()`, `pam_recall_export()`, `pam_recall_report()` | Draws random segments of the recordings whatever BirdNET found, shows each with its spectrogram so you can write down every species you hear (BirdNET's detections are never shown), and compares your list with the detections to give recall and precision by species and confidence threshold |
 | A | **Calibrate** | `pam_calibrate()` | Uses your verdicts to find, for each species, the BirdNET score above which a detection is correct with the chance you choose, and lets Process use those thresholds |
 | A | **Occupancy** | `pam_build_occupancy()` | Builds a detection history per species and the input for occupancy models |
 | A | **Activity** | `pam_activity()`, `pam_activity_grid()`, `pam_richness()` | Activity patterns by hour, day, week or month, a date-by-hour heatmap and species richness (accumulation with the Chao2 estimate, richness per site), with pictures and tables |
@@ -176,14 +179,60 @@ On the **Project** step, under **BirdNET model**, choose:
 - **My own classifier:** a `.tflite` classifier trained with BirdNET-Analyzer,
   with its `_Labels.txt` beside it.
 
-BirdNET's models are free for research and other non-commercial use
-(CC BY-NC-SA 4.0). Please cite Kahl et al. (2021), see
+BirdNET's detection models are free for research and other non-commercial use
+(CC BY-NC-SA 4.0); the Geomodel V4.0 used for the species list is Apache-2.0.
+Please cite Kahl et al. (2021), see
 [Citing](#citing-pamline-desktop-pamline-and-birdnet).
+
+## Species for my study area
+
+On the **Process** step, the card **Species for my study area** lists the species
+that can occur where you recorded, so that Process can keep only those. First
+choose a location model:
+
+- **BirdNET Geomodel V4.0 (recommended):** BirdNET's newest location model
+  (17,612 species, Apache-2.0). Its score says how often a species is
+  encountered, so the list is shorter and fits small islands and remote places
+  better; 0.1 is the line BirdNET recommends. About 36 MB from github.com.
+- **BirdNET v2.4 (older):** the location model of the BirdNET Analyzer (birds
+  only; its default is 0.03). About 46 MB from zenodo.org.
+
+Each has its own **Download the location model** button (a progress bar, Cancel,
+and it resumes if the connection drops). Then choose the place (your deployment
+sites, or a typed latitude and longitude) and the months, press **Find species**,
+untick the species you know do not occur and press **Use as species list**. The
+list is saved in `metadata/species_list.csv` (`species_list.json` records how it
+was made) and set as `processing: species_list_file`.
+
+The models do not always name a species the same way (the Shikra is *Tachyspiza
+badia* in V4.0 and *Accipiter badius* in the detection model). The app matches
+them by scientific name, by BirdNET's table of former names and by common name,
+and saves the list with your detection model's own names, so Process does not
+remove valid detections. Only species the detection model can detect are listed;
+the card says how many were left out and names the few species of your detection
+model that the geomodel does not know (add those under "Only these species" in
+More settings if you expect them).
+
+## Checking recall
+
+BirdNET misses some calls. The **Recall** step (after Validate) estimates how
+many. **Draw segments** picks random pieces of your recordings, whatever BirdNET
+found (the length, number and hours are in the Recall settings under More
+settings). You listen to each one with its spectrogram and write down every
+species you hear (start typing and your detection model's species are suggested),
+the ones you are not sure of, other sounds, or "Nothing audible". BirdNET's
+detections are never shown, so your answers do not depend on it. **Calculate**
+then gives recall (the share of the calls you heard that BirdNET found) and
+precision (the share of its detections you also heard), with their ranges,
+overall and by species, for each confidence threshold. The files are pamline's own
+(`recall_segments.csv`, `recall_annotations.csv`,
+`recall_by_species_threshold.csv`), so `pam_annotate()` and `pam_recall_report()`
+in R work on the same project, and the Report step includes the table.
 
 ## Long runs and resumability
 
-- While Detect, Filter, Standardize, Scan, Soundscape, Process, Report or a model download
-  run, the computer is kept from going to sleep on its own. Closing the lid or
+- While Detect, Filter, Standardize, Scan, Soundscape, Process, Report, a Recall draw or a
+  model download run, the computer is kept from going to sleep on its own. Closing the lid or
   choosing Sleep yourself still sleeps it.
 - Closing the window during a run asks first. Stopping is safe: the run
   continues where it stopped on the next **Start**.
@@ -195,6 +244,9 @@ BirdNET's models are free for research and other non-commercial use
 | Analysis engine | `%LOCALAPPDATA%\org.pamline.desktop\runtime` | `~/Library/pamline/runtime` | `~/.local/share/pamline/runtime` |
 | Downloaded models | `%LOCALAPPDATA%\org.pamline.desktop\models` | `~/Library/pamline/models` | `~/.local/share/pamline/models` |
 | Your project, results and settings | the project folder you chose | | |
+
+The models folder has one subfolder per model (`birdnet-v2.4`, `birdnet-v3.0`,
+`birdnet-geo` for the v2.4 location model and `birdnet-geomodel-v4.0`).
 
 Uninstalling the app does not remove the analysis engine; delete the `runtime`
 folder above to get the space back.
@@ -238,9 +290,15 @@ from somewhere else.
 
 ```bash
 pnpm check                                   # types for the interface
+pnpm test:table                              # sorting and filtering of tables
+pnpm test:validate                           # choosing a species in Validate
+pnpm test:recall                             # Recall: answers and species suggestions
+pnpm test:timezones                          # time zone suggestions on the Project step
 cd src-tauri && cargo test --lib             # Rust
 cd .. && Rscript bridge/tests/test_protocol.R
 Rscript bridge/tests/test_config_edit.R <path to pamline's config_template.yml>
+Rscript bridge/tests/test_location_helpers.R # species list and matching of names
+python bridge/tests/test_fetch_file.py       # resumable downloads (also test_download_location_model.py, test_geomodel_v4.py)
 ```
 
 ### How it fits together
@@ -273,7 +331,7 @@ src/
     screens/     one *Live.svelte (in the app) and one *Demo.svelte (in a browser) per step
     mock/        demo.ts (demo numbers for the browser version)
   routes/        one folder per screen
-bridge/          the R side: run_job.R and helpers, download_model.py, tests
+bridge/          the R side: run_job.R and helpers; the downloaders and the geomodel runner (Python); the table of former species names; tests
 runtime/         the recipe and scripts for the bundled analysis engine
 src-tauri/       Rust (jobs, first-launch setup, runtime lookup) and app settings
 ```
@@ -282,7 +340,7 @@ src-tauri/       Rust (jobs, first-launch setup, runtime lookup) and app setting
 
 | Workflow | What it checks or does |
 |---|---|
-| `tests` | Types for the interface, the Rust tests and the R bridge tests, on every push. |
+| `tests` | Types for the interface, its own tests (tables, Validate, Recall), the Rust tests and the R and Python bridge tests, on every push. |
 | `runtime-check` | Builds the analysis engine on Windows, both Macs and Linux and runs its smoke test. |
 | `runtime-pack` | Packs the engine as the installer will, unpacks it somewhere else and runs the smoke test from there. |
 | `app engine checks` (`model-check.yml`) | Downloads BirdNET's own model and runs a detection with it; runs the example project, Scan, Process and the diagnostics file through the app's engine. |
@@ -295,7 +353,9 @@ workflow files in `.github/workflows/`.
 
 1. Set the version in `package.json`, `src-tauri/Cargo.toml` and
    `src-tauri/tauri.conf.json`, and add the changes to
-   [CHANGELOG.md](CHANGELOG.md).
+   [CHANGELOG.md](CHANGELOG.md). The version in the sidebar follows these numbers
+   by itself; the citations (`CITATION.cff`, this README, the website) are written
+   by hand.
 2. Run the **release** workflow (or push a tag such as `v1.0.0`). It takes
    30-60 minutes.
 3. Try the installers from the draft release, then press **Publish release**.
@@ -319,6 +379,11 @@ If you ran the BirdNET detection step, please also cite BirdNET:
 > learning solution for avian diversity monitoring. *Ecological Informatics*,
 > 61, 101236. <https://doi.org/10.1016/j.ecoinf.2021.101236>
 
+If you made a species list for your study area, please name the location model
+too, for example *BirdNET+ Geomodel V4.0*
+(<https://github.com/birdnet-team/geomodel>). The app saves its version, file
+format and checksums in `species_list.json`.
+
 To cite the app itself, use the "Cite this repository" button on GitHub (it reads
 [`CITATION.cff`](CITATION.cff)), or:
 
@@ -333,8 +398,10 @@ writes all versions to one file).
 pamline Desktop is released under the MIT license (see [`LICENSE`](LICENSE)).
 
 - pamline, the R package: MIT.
-- BirdNET models: CC BY-NC-SA 4.0 (non-commercial); downloaded by the user, not
-  shipped in the installer.
+- BirdNET's detection models and its v2.4 location model: CC BY-NC-SA 4.0
+  (non-commercial). BirdNET+ Geomodel V4.0: Apache-2.0, used under BirdNET's
+  acceptable use policy. All are downloaded by the user, not shipped in the
+  installer.
 - R, Python, TensorFlow, ffmpeg, pandoc and the other packages in the engine keep
   their own licenses; see `THIRD-PARTY-NOTICES.md`.
 

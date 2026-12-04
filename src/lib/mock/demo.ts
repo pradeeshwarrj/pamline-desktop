@@ -16,6 +16,7 @@ export const stageStatus: Record<string, { done?: boolean; note?: string }> = {
   detect: { note: '65%' },
   process: {},
   validate: { note: '24/120' },
+  recall: { note: '12/40' },
   occupancy: {},
   report: {}
 };
@@ -68,6 +69,38 @@ export const validate = {
   correct: 19,
   wrong: 4,
   unsure: 1
+};
+
+/** The Recall step with made-up numbers (shown in a plain browser). */
+export const recall = {
+  site: 'G0059',
+  recorded: '9 Apr 2026, 06:12:00',
+  segmentSeconds: 60,
+  round: 1,
+  annotated: 12,
+  total: 40,
+  withSpecies: 8,
+  nothing: 3,
+  other: 1,
+  heard: [
+    { common: 'Malabar Parakeet', scientific: 'Psittacula columboides' },
+    { common: 'Southern Hill Myna', scientific: 'Gracula indica' }
+  ],
+  /** a few of the detection model's species, for the suggestions while typing */
+  labels: [
+    'Psittacula columboides_Malabar Parakeet', 'Gracula indica_Southern Hill Myna', 'Ocyceros griseus_Malabar Gray Hornbill',
+    'Acridotheres tristis_Common Myna', 'Gracula religiosa_Common Hill Myna', 'Halcyon smyrnensis_White-throated Kingfisher',
+    'Dicrurus paradiseus_Greater Racket-tailed Drongo', 'Pycnonotus jocosus_Red-whiskered Bulbul',
+    'Megalaima viridis_White-cheeked Barbet', 'Gallus sonneratii_Gray Junglefowl', 'Copsychus saularis_Oriental Magpie-Robin',
+    'Orthotomus sutorius_Common Tailorbird'
+  ],
+  results: [
+    { species: 'Malabar Parakeet', scientific: 'Psittacula columboides', heard: 9, found: 8, missed: 1, falseAlarms: 3, recall: 0.89, precision: 0.73 },
+    { species: 'Southern Hill Myna', scientific: 'Gracula indica', heard: 5, found: 3, missed: 2, falseAlarms: 1, recall: 0.6, precision: 0.75 },
+    { species: 'Malabar Gray Hornbill', scientific: 'Ocyceros griseus', heard: 2, found: 2, missed: 0, falseAlarms: 4, recall: 1, precision: 0.33 }
+  ],
+  recallAll: 0.81,
+  precisionAll: 0.69
 };
 
 export const report = {

@@ -8,6 +8,7 @@
 #     "job": "inspect" | "project_create" | "config_save" | "config_save_as" | "model_info" | "model_download" | "diagnostics" | "example_project" | "std_state" | "std_plan" | "standardize" | "scan" | "scan_results" | "check_deployments" | "calibration_results" | "calibrate" | "calibration_apply" | "activity_state" | "activity_run" | "export_state" | "export_run" | "location_state" | "location_download" | "location_find" | "location_apply" | "filter_info" | "filter" |
 #            "detect" | "process" | "process_results" |
 #            "validation_state" | "validation_draw" | "validation_metrics" |
+#            "recall_state" | "recall_draw" | "recall_report" |
 #            "occupancy_build" | "occupancy_results" | "model_input" |
 #            "soundscape" | "soundscape_results" | "soundscape_vis" |
 #            "report_preview" | "report",
@@ -24,7 +25,7 @@
 #     "fix": true                                             (check_deployments: also write <sheet>_fixed.csv)
 #     "sample_n": null,                                       (detect: test on N files)
 #     "strategy": "stratified" | "random" | "rare",           (validation_draw)
-#     "n": 100, "species": ["..."],                           (validation_draw, optional)
+#     "n": 100, "species": ["..."],                           (validation_draw, optional; recall_draw: "n" segments)
 #     "with_pool": true,                                      (validation_state: also count events)
 #     "response": "detection" | "counts", "standardize": false (model_input)
 #     "formats": ["html", "excel"]                            (report)
@@ -426,6 +427,7 @@ job_inspect <- function(cfg) {
           filename_example = example,
           n_unreadable_names = n_unreadable_names,
           scanned = file.exists(master_path),
+          scan_stale = pd_scan_stale(pd_scan_first_path(master_path), audio_dir),
           deployment_sheet = sheet,
           deployment_sheet_found = file.exists(sheet),
           n_deployments = n_deployments,
@@ -510,6 +512,13 @@ job_config_save <- function(cfg) {
   bad <- check_allowed_changes(changes)
   if (!is.null(bad)) return(list(status = "failed", message = bad))
   path <- found$config
+  # The file pins project_root to a folder that is not there (the project was moved): point it at the
+  # folder the project is in now, so the relative folders in the file (metadata/..., data/...) follow it.
+  pinned <- tryCatch(yaml::read_yaml(path)$paths$project_root, error = function(e) NULL)
+  if (pd_is_absolute(pinned) && !dir.exists(pd_norm(pinned)) && dir.exists(found$root) &&
+      !any(vapply(changes, function(ch) identical(ch$key, "project_root"), NA))) {
+    changes <- c(changes, list(list(section = "paths", key = "project_root", value = found$root)))
+  }
   cur <- read_config_lines(path)
   done <- commit_config(path, pd_yaml_apply(cur$lines, changes), changes, cur$crlf)
   if (!done$ok) return(list(status = "failed", message = done$message))
@@ -1080,10 +1089,28 @@ job_report <- function(cfg) {
 
 validation_dir <- function(cfg) file.path(cfg$paths$detections, cfg$birdnet$run_id, "validation")
 
-# Species BirdNET can name (the model's labels), for the "what is it?" list.
-model_labels <- function(cfg) {
-  tryCatch(readLines(pamline:::pam_detect_settings(cfg)$labels_file, warn = FALSE, encoding = "UTF-8"),
-           error = function(e) character())
+# Species BirdNET can name (the model's labels), for the "what is it?" and "what do you hear?" lists.
+# pamline gives no labels file for the stock BirdNET v2.4 model (its labels file is NA: the package keeps
+# them in the model folder), so then the labels file of the model folder is used, as for the species list
+# (location_labels_file(): <model_dir>/labels/<lang>.txt, a labels_file setting, or <classifier>_Labels.txt).
+model_labels_info <- function(cfg) {
+  tried <- list(tryCatch(pamline:::pam_detect_settings(cfg)$labels_file, error = function(e) NULL),
+                tryCatch(location_labels_file(cfg), error = function(e) NULL))
+  for (f in tried) {
+    lines <- loc_label_lines(f)
+    if (length(lines)) return(list(labels = lines, file = as.character(f)))
+  }
+  list(labels = character(), file = "")
+}
+model_labels <- function(cfg) model_labels_info(cfg)$labels
+
+# Where the names come from, for the note under the species boxes.
+model_labels_source <- function(cfg, info) {
+  bc <- cfg$birdnet
+  stock <- identical(bc$model, "birdnet_v2.4")
+  list(model = if (stock) "BirdNET v2.4" else as.character(bc$classifier_name %||% "your classifier"),
+       lang = if (stock) as.character(bc$lang %||% "en_us") else "",
+       file = info$file, n = length(info$labels))
 }
 
 # Everything the review screen needs: the samples ready to review, in the
@@ -1182,6 +1209,103 @@ job_validation_metrics <- function(cfg) {
   pd_emit("metrics", species = by_species, cells = cells,
           thresholds = m$thresholds[scientific_name == "ALL"],
           confusion = utils::head(m$confusion, 20), out_dir = validation_dir(cfg))
+  list(status = "ok")
+}
+
+# ---- recall check (pamline Stage 5b) -----------------------------------------
+# Random segments of the recordings, drawn whatever BirdNET found, are annotated by a person
+# (what is really there), then the detections are compared with that truth. The files are
+# pamline's own (<paths$validation>/ground_truth/recall_segments.csv and recall_annotations.csv),
+# so the app and pam_annotate() / pam_recall_report() in RStudio can be used in turn.
+
+recall_dir <- function(cfg) file.path(cfg$paths$validation, "ground_truth")
+
+# Everything the Recall screen needs: the segments that are ready, in the same fixed shuffled
+# order as pamline's annotation app, and the earlier answers.
+emit_recall_state <- function(cfg) {
+  gt <- recall_dir(cfg)
+  seg_path <- file.path(gt, "recall_segments.csv")
+  ann_path <- file.path(gt, "recall_annotations.csv")
+  clip_dir <- file.path(gt, "clips"); spec_dir <- file.path(gt, "spectrograms")
+  rc <- cfg$recall
+  run <- cfg$birdnet$run_id
+  lab <- model_labels_info(cfg)
+  common <- list(gt_dir = gt, media_dir = cfg$paths$validation, clips_dir = clip_dir, specs_dir = spec_dir,
+                 labels = I(lab$labels), labels_source = model_labels_source(cfg, lab),
+                 annotations_path = ann_path, reviewer = rc$reviewer %||% "",
+                 run_id = run, run_ready = file.exists(file.path(cfg$paths$detections, run, "file_results.csv")),
+                 spec_max_hz = rc$spec_max_hz %||% 12000,
+                 settings = list(segment_s = rc$segment_s %||% 60, n_segments = rc$n_segments %||% 40,
+                                 hours = I(as.numeric(unlist(rc$hours))), audio = rc$audio %||% "standardized"))
+
+  if (!file.exists(seg_path)) {
+    do.call(pd_emit, c(list("recall", available = FALSE, n_total = 0L, n_ready = 0L, rounds = 0L,
+                            segments = list(), results = list()), common))
+    return(invisible(NULL))
+  }
+  seg <- data.table::fread(seg_path, colClasses = list(character = c(
+    "seg_key", "rel", "slot_time", "clip_file", "spec_file", "grid")))
+  ready <- file.exists(file.path(clip_dir, seg$clip_file)) & file.exists(file.path(spec_dir, seg$spec_file))
+  shown <- seg[ready]
+  if (nrow(shown)) shown <- shown[match(shown$segment_id[withr::with_seed(1, sample.int(nrow(shown)))], shown$segment_id)]
+  keep <- intersect(c("segment_id", "round", "rel", "grid", "slot_time", "hour", "seg_start", "seg_end",
+                      "segment_s", "clip_file", "spec_file"), names(shown))
+  results <- if (file.exists(ann_path)) {
+    r <- data.table::fread(ann_path, colClasses = list(
+      character = c("present", "possible", "other", "note", "reviewer", "reviewed_at")))
+    r <- unique(r, by = "segment_id", fromLast = TRUE)
+    r[, none_audible := as.logical(none_audible) %in% TRUE]
+    for (col in c("present", "possible", "other", "note", "reviewer", "reviewed_at")) {
+      if (!col %in% names(r)) r[[col]] <- "" else data.table::set(r, which(is.na(r[[col]])), col, "")
+    }
+    r[]
+  } else data.table::data.table()
+
+  do.call(pd_emit, c(list("recall", available = TRUE, n_total = nrow(seg), n_ready = nrow(shown),
+                          rounds = max(seg$round), segments = shown[, ..keep], results = results), common))
+}
+
+job_recall_state <- function(cfg) {
+  emit_recall_state(cfg)
+  list(status = "ok")
+}
+
+# Draw a new round of segments, then make their clips and spectrograms.
+job_recall_draw <- function(cfg) {
+  pd_emit("stage", stage = "draw", label = "Choosing segments")
+  n <- if (!is.null(job$n)) as.integer(job$n) else NULL
+  drawn <- with_log_events(pam_run_stage("05b_groundtruth", function(cfg) {
+    if (is.null(n)) pam_recall_draw(cfg) else pam_recall_draw(cfg, n = n)
+  }, cfg))
+  if (drawn$status != "ok") {
+    return(list(status = "failed", message = paste("Choosing segments failed.", pd_state$last_error %||% "See the log.")))
+  }
+  n_new <- if (is.null(drawn$result)) 0L else nrow(drawn$result)
+  pd_emit("drawn", n = n_new)
+
+  pd_emit("stage", stage = "export", label = "Making clips and spectrograms", n = n_new)
+  exported <- with_log_events(pam_run_stage("05b_export", pam_recall_export, cfg))
+  if (exported$status != "ok") {
+    return(list(status = "failed", message = paste("Making clips failed.", pd_state$last_error %||% "See the log.")))
+  }
+  emit_recall_state(cfg)
+  list(status = "ok", n_new = n_new, n_failed = exported$result$n_failed %||% 0L)
+}
+
+# Recall and precision by species and threshold, from the annotations so far (pamline's recall report).
+job_recall_report <- function(cfg) {
+  pd_state$last_error <- NULL
+  res <- with_log_events(pam_run_stage("05b_report", pam_recall_report, cfg))
+  if (res$status != "ok") {
+    return(list(status = "failed", message = paste("Could not compute recall.", pd_state$last_error %||% "See the log.")))
+  }
+  m <- res$result
+  metrics <- m$metrics
+  # the model has thousands of classes: keep "ALL" and the species that were heard or detected
+  metrics <- metrics[scientific_name == "ALL" | tp + fn + fp > 0]
+  pd_emit("recall_metrics", metrics = metrics, thresholds = I(sort(unique(metrics$threshold))),
+          n_segments = m$n_segments, n_no_species = m$n_no_species, n_other_only = m$n_other_only,
+          out_dir = file.path(cfg$paths$detections, cfg$birdnet$run_id, "validation"))
   list(status = "ok")
 }
 
@@ -1556,6 +1680,7 @@ emit_scan <- function(cfg) {
   pd_emit("scan",
           available = TRUE,
           updated = format(file.mtime(master_path), "%Y-%m-%d %H:%M"),
+          stale = pd_scan_stale(if (nrow(m)) as.character(m$file_path[1]) else NA_character_, cfg$paths$audio_standardized),
           audio_folder = cfg$paths$audio_standardized,
           metadata_folder = cfg$paths$metadata,
           n_files = nrow(m),
@@ -1712,6 +1837,40 @@ location_model_dir <- function() global_model_dir("birdnet-geo")
 location_model_file <- function() file.path(location_model_dir(), "geo-models", "v2.4", "tf", "model-fp32.tflite")
 location_has_pamline <- function() exists("pam_species_list", envir = asNamespace("pamline"), inherits = FALSE)
 
+# BirdNET+ Geomodel V4.0 (the app runs it itself, with bridge/geomodel_v4.py in the bundled
+# Python; pamline's pam_species_list() only knows the v2.4 model). Its folder in the models
+# folder holds the model, its labels and model.json (written last, so it marks a complete copy).
+GEOMODEL_V4_DIR <- "birdnet-geomodel-v4.0"
+geomodel_v4_dir <- function() global_model_dir(GEOMODEL_V4_DIR)
+geomodel_v4_model_file <- function() file.path(geomodel_v4_dir(), "geomodel-v4.0-fp32.tflite")
+geomodel_v4_ready <- function() {
+  d <- geomodel_v4_dir()
+  file.exists(file.path(d, "model.json")) && file.exists(geomodel_v4_model_file()) && file.exists(file.path(d, "labels.txt"))
+}
+location_default_model <- "v4.0"
+
+# The location models the card offers, for the state event.
+location_models <- function() {
+  list(list(id = "v4.0", label = "BirdNET Geomodel V4.0", ready = geomodel_v4_ready(), mb = 36, available = TRUE),
+       list(id = "v2.4", label = "BirdNET v2.4 location model", ready = file.exists(location_model_file()), mb = 46,
+            available = location_has_pamline()))
+}
+
+# The bundled Python's path, or NULL.
+bundled_python <- function() {
+  runtime <- if (length(job$runtime) == 1 && nzchar(job$runtime)) job$runtime else Sys.getenv("CONDA_PREFIX")
+  python <- if (.Platform$OS.type == "windows") file.path(runtime, "python.exe") else file.path(runtime, "bin", "python")
+  if (nzchar(runtime) && file.exists(python)) python else NULL
+}
+
+# Months (1-12) as the weeks of the geomodel (48 a year, four per month); NULL = the whole year.
+location_weeks <- function(months) {
+  months <- unique(as.integer(unlist(months)))
+  months <- months[!is.na(months) & months >= 1L & months <= 12L]
+  if (!length(months)) return(NULL)
+  sort(unique(as.integer(outer(1:4, (months - 1L) * 4L, "+"))))
+}
+
 # The species names of the detection model, to check the list against.
 location_labels_file <- function(cfg) {
   bc <- cfg$birdnet
@@ -1744,7 +1903,8 @@ job_location_state <- function(cfg) {
   pts <- if (is.null(places)) data.frame(latitude = numeric(), longitude = numeric()) else places$points
   list_path <- location_list_path(cfg)
   pd_emit("location_state",
-          available = location_has_pamline(),
+          available = TRUE,                      # the V4.0 model needs only the bundled Python; v2.4 needs pamline 1.1.0 (see models)
+          models = location_models(),
           model_ready = file.exists(location_model_file()), model_dir = location_model_dir(), model_mb = 46,
           n_places = nrow(pts), places_dropped = places$dropped %||% 0L, n_rows = places$n_rows %||% 0L,
           center_lat = if (nrow(pts)) round(mean(pts$latitude), 2) else NULL,
@@ -1758,9 +1918,10 @@ job_location_state <- function(cfg) {
 # Download BirdNET's location model with a progress bar (download_location_model.py, run in
 # the bundled Python; it resumes after a dropped connection) and put it where pamline looks.
 job_location_download <- function(cfg) {
-  runtime <- if (length(job$runtime) == 1 && nzchar(job$runtime)) job$runtime else Sys.getenv("CONDA_PREFIX")
-  python <- if (.Platform$OS.type == "windows") file.path(runtime, "python.exe") else file.path(runtime, "bin", "python")
-  if (!file.exists(python)) return(list(status = "failed", message = paste("The bundled Python was not found:", python)))
+  model <- (job$location %||% list())$model %||% location_default_model
+  if (!model %in% c("v4.0", "v2.4")) return(list(status = "failed", message = paste("Unknown location model:", model)))
+  python <- bundled_python()
+  if (is.null(python)) return(list(status = "failed", message = "The bundled Python was not found."))
   problem <- NULL
   relay <- function(line, proc) {
     cat(line, "\n", sep = "")                      # progress lines already use the app's protocol
@@ -1769,7 +1930,8 @@ job_location_download <- function(cfg) {
       problem <<- tryCatch(jsonlite::fromJSON(sub("^@@PAM ", "", line))$message, error = function(e) line)
     }
   }
-  args <- c("-u", file.path(bridge_dir, "download_location_model.py"), "--dest", location_model_dir())
+  args <- c("-u", file.path(bridge_dir, "download_location_model.py"), "--model", model,
+            "--dest", if (identical(model, "v4.0")) geomodel_v4_dir() else location_model_dir())
   res <- tryCatch(
     processx::run(python, args, error_on_status = FALSE, stderr_to_stdout = TRUE,
                   stdout_line_callback = relay, echo_cmd = FALSE),
@@ -1781,11 +1943,13 @@ job_location_download <- function(cfg) {
 }
 
 job_location_find <- function(cfg) {
-  if (!location_has_pamline()) {
+  l <- job$location %||% list()
+  model <- l$model %||% location_default_model
+  if (!model %in% c("v4.0", "v2.4")) return(list(status = "failed", message = paste("Unknown location model:", model)))
+  if (identical(model, "v2.4") && !location_has_pamline()) {
     return(list(status = "failed", message = "This needs a newer pamline than the one inside this version of the app."))
   }
-  l <- job$location %||% list()
-  threshold <- suppressWarnings(as.numeric(l$threshold %||% 0.03))
+  threshold <- suppressWarnings(as.numeric(l$threshold %||% (if (identical(model, "v4.0")) 0.1 else 0.03)))
   if (length(threshold) != 1L || is.na(threshold) || threshold < 0 || threshold > 1) {
     return(list(status = "failed", message = "The threshold must be a number from 0 to 1."))
   }
@@ -1797,6 +1961,7 @@ job_location_find <- function(cfg) {
       return(list(status = "failed", message = "Enter a latitude and a longitude."))
     }
   }
+  if (identical(model, "v4.0")) return(location_find_v4(cfg, l, threshold))
   first <- !file.exists(location_model_file())
   pd_emit("stage", stage = "location",
           label = if (first) "Downloading BirdNET's location model (about 46 MB, once)" else "Finding the species")
@@ -1811,10 +1976,78 @@ job_location_find <- function(cfg) {
   tab$probability <- round(tab$probability, 4)
   m <- loc_label_match(tab$scientific_name, location_labels_file(cfg))
   wk <- attr(res, "weeks")
-  pd_emit("location_species", rows = tab, n_places = nrow(attr(res, "points")),
+  pd_emit("location_species", rows = tab, model = "v2.4", n_places = nrow(attr(res, "points")),
           weeks = I(wk %||% integer()), threshold = threshold, mode = l$mode %||% "sites",
           model_downloaded = first, labels_read = m$read, n_match = m$n_match,
           not_in_model = I(m$missing))
+  list(status = "ok")
+}
+
+# The species of the study area from the BirdNET+ Geomodel V4.0: bridge/geomodel_v4.py runs
+# the model (all 48 weeks for the whole year), then the species are put into the names of the
+# detection model (see location_helpers.R) so that Process, which compares names, matches them.
+# The card gets only the species the detection model can detect, and how many were left out.
+location_find_v4 <- function(cfg, l, threshold) {
+  if (!geomodel_v4_ready()) {
+    return(list(status = "failed", message = "The BirdNET Geomodel V4.0 is not downloaded yet. Use \"Download the location model\" first."))
+  }
+  python <- bundled_python()
+  if (is.null(python)) return(list(status = "failed", message = "The bundled Python was not found."))
+
+  if (identical(l$mode, "place")) {
+    pts <- data.frame(latitude = round(as.numeric(l$latitude), 2), longitude = round(as.numeric(l$longitude), 2))
+    if (abs(pts$latitude) > 90 || abs(pts$longitude) > 180) {
+      return(list(status = "failed", message = "The latitude must be from -90 to 90 and the longitude from -180 to 180."))
+    }
+  } else {
+    dep <- tryCatch(suppressWarnings(pamline::pam_read_deployments(cfg)), error = function(e) NULL)
+    pts <- if (is.null(dep)) NULL else loc_places(dep)$points
+    if (is.null(pts) || !nrow(pts)) {
+      return(list(status = "failed", message = "There are no usable places (latitude and longitude) in the deployment sheet."))
+    }
+  }
+  weeks <- location_weeks(l$months)
+  pd_emit("stage", stage = "location", label = "Finding the species")
+
+  pts_file <- tempfile(fileext = ".csv"); out_file <- tempfile(fileext = ".csv")
+  on.exit(unlink(c(pts_file, out_file)), add = TRUE)
+  utils::write.csv(pts, pts_file, row.names = FALSE)
+  args <- c("-u", file.path(bridge_dir, "geomodel_v4.py"), "--model-file", geomodel_v4_model_file(),
+            "--labels-file", file.path(geomodel_v4_dir(), "labels.txt"), "--points-file", pts_file,
+            "--weeks", paste(weeks, collapse = ","), "--threshold", format(threshold, scientific = FALSE),
+            "--out", out_file)
+  res <- tryCatch(processx::run(python, args, error_on_status = FALSE, stderr_to_stdout = TRUE, echo_cmd = FALSE),
+                  error = function(e) list(status = 1L, stdout = conditionMessage(e)))
+  if (!identical(res$status, 0L) || !file.exists(out_file)) {
+    out <- strsplit(res$stdout %||% "", "\n", fixed = TRUE)[[1]]
+    problem <- grep("^error:", out, value = TRUE)
+    return(list(status = "failed", message = paste("The geomodel could not be run.",
+                if (length(problem)) paste(problem, collapse = "\n") else paste(utils::tail(out, 6L), collapse = "\n"))))
+  }
+  found <- utils::read.csv(out_file, stringsAsFactors = FALSE, fileEncoding = "UTF-8",
+                           colClasses = c(birdnet_id = "character", scientific_name = "character", common_name = "character"))
+  found$common_name[!nzchar(found$common_name)] <- NA_character_
+
+  det <- loc_read_labels(location_labels_file(cfg))
+  known <- !is.null(det)
+  aliases <- loc_read_aliases(file.path(bridge_dir, "data", "birdnet_taxonomy_aliases.csv"))
+  if (known && !nrow(aliases)) {
+    # without the former names about 300 species would not be matched and Process would remove their detections
+    return(list(status = "failed", message = "The table of former species names (bridge/data/birdnet_taxonomy_aliases.csv) was not found. Reinstall pamline Desktop."))
+  }
+  cross <- if (known) loc_v4_crosswalk(det, loc_read_v4_labels(file.path(geomodel_v4_dir(), "labels.txt")), aliases) else NULL
+  rows <- loc_v4_rows(found, cross)
+  n_not_in_model <- if (known) sum(!rows$in_model) else NA_integer_
+  if (known) rows <- rows[rows$in_model, , drop = FALSE]
+  rows$probability <- round(rows$probability, 4)
+  rows <- rows[, c("scientific_name", "common_name", "probability", "n_points", "birdnet_id", "v4_scientific_name"), drop = FALSE]
+  # species of the detection model that the geomodel does not know: the list can never hold them
+  unmatched <- if (known) cross$scientific[is.na(cross$how)] else character()
+  pd_emit("location_species", rows = rows, model = "v4.0", n_places = nrow(pts), weeks = I(weeks %||% integer()),
+          threshold = threshold, mode = l$mode %||% "sites", model_downloaded = FALSE,
+          labels_read = known, n_match = if (known) nrow(rows) else NA_integer_, not_in_model = I(character()),
+          n_found = nrow(found), n_not_in_model = n_not_in_model,
+          n_unmatched = length(unmatched), unmatched = I(utils::head(unmatched, 30L)))
   list(status = "ok")
 }
 
@@ -1827,10 +2060,20 @@ job_location_apply <- function(cfg) {
   if (is.null(rows) || !nrow(rows) || !"scientific_name" %in% names(rows)) {
     return(list(status = "failed", message = "Choose at least one species."))
   }
+  model <- l$model %||% location_default_model
   params <- list(mode = l$mode %||% "sites", latitude = l$latitude %||% NA, longitude = l$longitude %||% NA,
-                 months = I(as.integer(unlist(l$months))), threshold = l$threshold %||% 0.03,
-                 model = "BirdNET geo model v2.4",
-                 pamline = if (location_has_pamline()) as.character(utils::packageVersion("pamline")) else NULL)
+                 months = I(as.integer(unlist(l$months))), threshold = l$threshold %||% (if (identical(model, "v4.0")) 0.1 else 0.03))
+  if (identical(model, "v4.0")) {
+    # the model version and file format are recorded so the result can be reproduced (BirdNET's acceptable use policy asks for it)
+    meta <- tryCatch(jsonlite::read_json(file.path(geomodel_v4_dir(), "model.json")), error = function(e) list())
+    params <- c(params, list(model = "BirdNET+ Geomodel V4.0 (FP32 TFLite)", model_version = "4.0",
+                             model_sha256 = meta$sha256, source = meta$source,
+                             weeks = if (length(unlist(l$months))) "chosen months" else "all 48 weeks, highest score",
+                             names_matched_to = "the detection model's species list, by scientific name, former name (BirdNET+ Taxonomy v0.5) or common name"))
+  } else {
+    params <- c(params, list(model = "BirdNET geo model v2.4",
+                             pamline = if (location_has_pamline()) as.character(utils::packageVersion("pamline")) else NULL))
+  }
   csv <- loc_write_list(rows, params, cfg$paths$metadata)
   pd_emit("location_applied", file = csv, config_value = loc_rel_path(csv, cfg$paths$project_root), n = nrow(rows))
   list(status = "ok")
@@ -1888,6 +2131,9 @@ result <- tryCatch(
          validation_state = job_validation_state(cfg),
          validation_draw = job_validation_draw(cfg),
          validation_metrics = job_validation_metrics(cfg),
+         recall_state = job_recall_state(cfg),
+         recall_draw = job_recall_draw(cfg),
+         recall_report = job_recall_report(cfg),
          calibration_results = job_calibration_results(cfg),
          calibrate = job_calibrate(cfg),
          calibration_apply = job_calibration_apply(cfg),

@@ -4,8 +4,10 @@
 //   setup.rs    first launch: unpacks the runtime that ships in the installer
 //   jobs.rs     starts, follows and stops pamline jobs (via bridge/run_job.R)
 //   validation.rs  saves validation answers, shows clips and spectrograms
+//   recall.rs      saves recall-check annotations (recall_annotations.csv)
 
 mod jobs;
+mod recall;
 mod runtime;
 mod setup;
 mod validation;
@@ -28,7 +30,8 @@ pub fn run() {
             jobs::close_prompt_done,
             jobs::quit_app,
             validation::save_validation_answer,
-            validation::allow_media_folder
+            validation::allow_media_folder,
+            recall::save_recall_annotation
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {

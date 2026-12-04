@@ -4,6 +4,7 @@
     "resources": {
       "../bridge/*.R": "bridge/",
       "../bridge/*.py": "bridge/",
+      "../bridge/data/*.csv": "bridge/data/",
       "../dist-runtime/*": "runtime-pack/"
     },
     "windows": {

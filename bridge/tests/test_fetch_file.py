@@ -113,5 +113,15 @@ code, ev = run(base + "/file", dest5)
 ok(code == 0 and hashlib.md5(open(dest5, "rb").read()).hexdigest() == MD5, "an existing .part file is completed")
 ok(Flaky.ranges_seen == [1_000_000], "it asked only for the missing part")
 
+# 6. a SHA-256 checksum can be given instead of an MD5 one
+SHA = hashlib.sha256(DATA).hexdigest()
+dest6 = os.path.join(tmp, "f.tflite")
+code, ev = run(base + "/file", dest6, md5="", extra=["--sha256", SHA])
+ok(code == 0 and hashlib.sha256(open(dest6, "rb").read()).hexdigest() == SHA, "a matching SHA-256 is accepted")
+dest7 = os.path.join(tmp, "g.tflite")
+code, ev = run(base + "/file", dest7, md5="", extra=["--sha256", "0" * 64])
+ok(code == 1 and any(e.get("type") == "download_failed" for e in ev), "a wrong SHA-256 fails with a message")
+ok(not os.path.exists(dest7) and not os.path.exists(dest7 + ".part"), "nothing is kept after a wrong SHA-256")
+
 server.shutdown()
 print("all fetch_file tests passed")

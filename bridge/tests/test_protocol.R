@@ -126,3 +126,21 @@ raw <- yaml::yaml.load("soundscape:
 ")$soundscape$acoustic_indices
 merged <- utils::modifyList(list(acoustic_indices = list(ACI = NULL, ADI = list(), H = NULL)), list(acoustic_indices = raw))$acoustic_indices
 ok(!"ACI" %in% names(merged) && "ADI" %in% names(merged), "pamline's own merge turns the choice around (the reason for this fix)")
+
+# a project_root that is no longer there (the project was moved) must not be the working folder
+local({
+  proj <- file.path(tempfile("proj"))
+  dir.create(file.path(proj, "config"), recursive = TRUE)
+  cfg <- file.path(proj, "config", "config.yml")
+  writeLines(c("paths:", "  project_root: \"Z:/this/folder/is/gone\""), cfg)
+  ok(identical(pd_config_root(cfg), pd_norm(proj)), "a missing project_root falls back to the folder the file is in")
+  writeLines(c("paths:", sprintf("  project_root: \"%s\"", pd_norm(proj))), cfg)
+  ok(identical(pd_config_root(cfg), pd_norm(proj)), "an existing project_root is still used")
+})
+
+# a scan made for another folder is recognised
+ok(pd_scan_stale("D:/PAM_GNI/standardized/G_0007/a.wav", "G:/PAM_GNI/standardized"), "a scan from another drive is stale")
+ok(!pd_scan_stale("G:/PAM_GNI/standardized/G_0007/a.wav", "G:/PAM_GNI/standardized"), "a scan of this folder is not stale")
+ok(!pd_scan_stale("g:\\PAM_GNI\\standardized\\G_0007\\a.wav", "G:/PAM_GNI/standardized/"), "slashes, a trailing slash and capitals do not matter")
+ok(pd_scan_stale("G:/PAM_GNI/standardized2/a.wav", "G:/PAM_GNI/standardized"), "a folder that only starts with the same letters is another folder")
+ok(!pd_scan_stale(NA_character_, "G:/x") && !pd_scan_stale("G:/x/a.wav", ""), "nothing to compare: not stale")

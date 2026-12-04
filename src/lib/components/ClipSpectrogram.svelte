@@ -15,11 +15,13 @@
     audioSrc: string;
     pictureSrc: string;          // pamline's spectrogram PNG
     audio: HTMLAudioElement | null;
-    eventStart: number;          // seconds into the clip
-    eventEnd: number;
+    /** the detected seconds (into the clip); left out for a clip without a detection (the Recall step) */
+    eventStart?: number;
+    eventEnd?: number;
     maxHz?: number;
     label: string;
   } = $props();
+  const hasEvent = $derived(eventStart !== undefined && eventEnd !== undefined);
 
   const MODE_KEY = 'pamline-spectrogram-view';
   let mode = $state<'app' | 'pamline'>(
@@ -161,15 +163,19 @@
     return () => clearTimeout(timer);
   });
 
-  // A new clip while zoomed in: start at the detected call.
+  // A new clip while zoomed in: start at the detected call (or at the start when there is no detection).
   let centredFor = -1;
   $effect(() => {
     const d = data;
     if (!d || !scroller || !d.duration || centredFor === request) return;
     centredFor = request;     // once per clip: later zooming keeps its own position
     if (zoomT > 1) {
-      const mid = (eventStart + eventEnd) / 2 / d.duration;
-      scroller.scrollLeft = mid * scroller.scrollWidth - scroller.clientWidth / 2;
+      if (hasEvent) {
+        const mid = ((eventStart as number) + (eventEnd as number)) / 2 / d.duration;
+        scroller.scrollLeft = mid * scroller.scrollWidth - scroller.clientWidth / 2;
+      } else {
+        scroller.scrollLeft = 0;
+      }
     }
     if (zoomF > 1) scroller.scrollTop = PLOT_H * zoomF - PLOT_H;   // calls are usually low: start at the bottom
   });
@@ -285,7 +291,9 @@
               <canvas bind:this={canvas}></canvas>
               {#if loading}<span class="loading">{t('validate.drawingSpec')}</span>{/if}
               {#if duration}
-                <span class="event" style="left: {pct(eventStart)}%; width: {pct(eventEnd) - pct(eventStart)}%"></span>
+                {#if hasEvent}
+                  <span class="event" style="left: {pct(eventStart as number)}%; width: {pct(eventEnd as number) - pct(eventStart as number)}%"></span>
+                {/if}
                 <span class="playhead" style="left: {pct(playhead)}%"></span>
               {/if}
             </button>

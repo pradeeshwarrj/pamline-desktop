@@ -12,6 +12,8 @@
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
     "test:table": "node scripts/test-table.ts",
     "test:validate": "node scripts/test-validate-species.ts",
+    "test:recall": "node scripts/test-recall.ts",
+    "test:timezones": "node scripts/test-timezones.ts",
     "tauri": "tauri"
   },
   "license": "MIT",

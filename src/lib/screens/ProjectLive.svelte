@@ -10,6 +10,7 @@
   import SaveBar from '$lib/components/SaveBar.svelte';
   import ModelCard from '$lib/components/ModelCard.svelte';
   import MoreSettings from '$lib/components/MoreSettings.svelte';
+  import TimeZoneBox from '$lib/components/TimeZoneBox.svelte';
   import { pickFolder, pickFile } from '$lib/backend/tauri';
   import { project } from '$lib/backend/project.svelte';
   import { settings, syncDraft, id } from '$lib/backend/settings.svelte';
@@ -152,8 +153,8 @@
         {/each}
       </div>
       <label class="sub" for="s-tz">{t('settings.timezone')}</label>
-      <input id="s-tz" class="input" value={str('filenames', 'timezone')} placeholder="Asia/Kolkata"
-        oninput={(e) => set('filenames', 'timezone', e.currentTarget.value)} />
+      <TimeZoneBox id="s-tz" value={str('filenames', 'timezone')} placeholder="Asia/Kolkata"
+        onset={(zone) => set('filenames', 'timezone', zone)} />
     </Card>
 
     <Card title={t('project.sheet')} hint={t('project.sheetHint')} labelFor="s-sheet">

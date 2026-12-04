@@ -24,6 +24,7 @@ export interface JobSpec {
   job:
     | 'inspect' | 'detect' | 'process' | 'process_results'
     | 'validation_state' | 'validation_draw' | 'validation_metrics'
+    | 'recall_state' | 'recall_draw' | 'recall_report'
     | 'occupancy_build' | 'occupancy_results' | 'model_input'
     | 'soundscape' | 'soundscape_results' | 'soundscape_vis'
     | 'report_preview' | 'report' | 'config_save'
