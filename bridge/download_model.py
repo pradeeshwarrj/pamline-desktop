@@ -75,6 +75,23 @@ def download(url, target, expected, throttle=0.4):
     return done
 
 
+def download_with_retries(url, target, expected, attempts=4, pause=5, sleep=time.sleep):
+    """download(), tried again when the connection fails (a TLS handshake that times out, a reset, a 5xx answer).
+
+    Servers such as zenodo.org drop a connection now and then, and a download that can take a minute should not
+    be lost to that. A 4xx answer (wrong address, not allowed) is not tried again."""
+    for attempt in range(1, attempts + 1):
+        try:
+            return download(url, target, expected)
+        except urllib.error.HTTPError as e:
+            if e.code < 500 or attempt == attempts:
+                raise
+        except (urllib.error.URLError, TimeoutError, OSError):
+            if attempt == attempts:
+                raise
+        sleep(pause * attempt)
+
+
 def find_member(names, basename):
     hits = [n for n in names if n.rstrip("/").split("/")[-1] == basename]
     return hits[0] if hits else None
@@ -140,7 +157,7 @@ def main():
     try:
         zip_path = work / "download.zip"
         try:
-            download(args.url, zip_path, args.zip_size)
+            download_with_retries(args.url, zip_path, args.zip_size)
         except urllib.error.HTTPError as e:
             return fail(f"The download server answered {e.code} {e.reason}.")
         except (urllib.error.URLError, TimeoutError, OSError) as e:
