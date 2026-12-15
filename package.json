@@ -13,6 +13,7 @@
     "test:table": "node scripts/test-table.ts",
     "test:validate": "node scripts/test-validate-species.ts",
     "test:recall": "node scripts/test-recall.ts",
+    "test:clips": "node scripts/test-clips.ts",
     "test:timezones": "node scripts/test-timezones.ts",
     "tauri": "tauri"
   },

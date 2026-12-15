@@ -10,7 +10,7 @@ on:
 
 env:
   # the pamline release the app is built for; change it together with runtime/scripts/install_r_extras.R
-  PAMLINE_TAG: v1.1.0
+  PAMLINE_TAG: v1.2.0
 
 jobs:
   tests:
@@ -37,6 +37,9 @@ jobs:
 
       - name: Recall annotations
         run: pnpm test:recall
+
+      - name: Training clips plan
+        run: pnpm test:clips
 
       - name: Time zone suggestions
         run: pnpm test:timezones
@@ -110,6 +113,7 @@ jobs:
       - name: Export, Activity, Soundscape, species list and downloader tests
         run: |
           Rscript bridge/tests/test_export_helpers.R
+          Rscript bridge/tests/test_training_helpers.R
           Rscript bridge/tests/test_location_helpers.R
           Rscript bridge/tests/test_activity_plots.R
           Rscript bridge/tests/test_soundscape_plots.R

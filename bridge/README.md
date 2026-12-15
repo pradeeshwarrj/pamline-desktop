@@ -54,6 +54,8 @@ makes small adjustments inside its own R session (`pamline_patches.R`).
 | `soundscape`, `soundscape_results`, `soundscape_vis` | Acoustic indices per site and day/night; plots and HTML report (needs the `soundecology` R package in the runtime). |
 | `occupancy_build`, `occupancy_results`, `model_input` | Detection histories and the input for occupancy models. |
 | `report_preview`, `report` | What a report would contain; write it (HTML, Excel). |
+| `label_state`, `label_import`, `label_export`, `label_rename` | Workflow C: the project's annotation boxes (`training/label_project/annotations.csv`, the file `pam_label_app()` uses); import Raven, Audacity or CSV tables; export them; rename or merge labels (the old file is kept in `backups/`). Helpers in `training_helpers.R`. |
+| `label_clips_plan`, `label_clips_run` | Workflow C: plan (dry run) or cut one folder of training clips per label with `pam_label_clips()`. |
 | `diagnostics` | Writes one text file for bug reports; needs no project. |
 
 Settings the screens may change are listed in `EDITABLE` in `run_job.R`.

@@ -7,7 +7,7 @@ inside the installer. Users never install R, Python or ffmpeg.
 |---|---|---|
 | R | 4.5 | conda-forge |
 | pamline's R packages | latest | conda-forge (tuneR and seewave from CRAN) |
-| pamline | a fixed GitHub commit (the 1.1.0 release) | `scripts/install_r_extras.R` |
+| pamline | a fixed GitHub release tag (v1.2.0) | `scripts/install_r_extras.R` |
 | Python | 3.12 | conda-forge |
 | BirdNET (`birdnet`) | 0.2.16 (`>=0.2.16,<0.3`, as pamline requires) | PyPI |
 | scikit-maad | `>=1.5,<2` (pamline's maad soundscape engine; adds scikit-image, matplotlib and pywavelets) | PyPI |
@@ -52,8 +52,8 @@ pixi run Rscript scripts/check_example_project.R
 
 ## Which pamline is used
 
-pamline is always **downloaded from GitHub** at a fixed commit, set by
-`PAMLINE_VERSION` in `scripts/install_r_extras.R` (now the 1.1.0 commit). No
+pamline is always **downloaded from GitHub** at a fixed release tag, set by
+`PAMLINE_VERSION` in `scripts/install_r_extras.R` (now v1.2.0). No
 local copy of pamline is used or changed. To move to a newer pamline, change
 that one line and run `pixi run setup-r` again.
 

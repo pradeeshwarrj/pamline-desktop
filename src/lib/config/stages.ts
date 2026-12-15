@@ -12,8 +12,8 @@ export type Palette =
   | 'sky' | 'mint' | 'aqua' | 'lavender'
   | 'peach' | 'rose' | 'butter' | 'sage';
 
-/** A = detection (birds and other species), B = soundscape indices. */
-export type Workflow = 'A' | 'B';
+/** A = detection (birds and other species), B = soundscape indices, C = training a custom classifier. */
+export type Workflow = 'A' | 'B' | 'C';
 
 export interface Stage {
   id: string;
@@ -24,7 +24,7 @@ export interface Stage {
 }
 
 export const stages: Stage[] = [
-  { id: 'project',   path: '/',          palette: 'sky', workflows: ['A', 'B'] },
+  { id: 'project',   path: '/',          palette: 'sky', workflows: ['A', 'B', 'C'] },
   { id: 'standardize', path: '/standardize', palette: 'butter', workflows: ['A', 'B'] },
   { id: 'scan',      path: '/scan',      palette: 'mint', workflows: ['A', 'B'] },
   { id: 'filter',    path: '/filter',    palette: 'aqua', workflows: ['A'] },
@@ -38,7 +38,10 @@ export const stages: Stage[] = [
   { id: 'occupancy', path: '/occupancy', palette: 'butter', workflows: ['A'] },
   { id: 'activity',  path: '/activity',  palette: 'lavender', workflows: ['A'] },
   { id: 'report',    path: '/report',    palette: 'sage', workflows: ['A'] },
-  { id: 'export',    path: '/export',    palette: 'mint', workflows: ['A'] }
+  { id: 'export',    path: '/export',    palette: 'mint', workflows: ['A'] },
+  { id: 'label',     path: '/label',     palette: 'rose', workflows: ['C'] },
+  { id: 'clips',     path: '/clips',     palette: 'peach', workflows: ['C'] },
+  { id: 'train',     path: '/train',     palette: 'lavender', workflows: ['C'] }
 ];
 
 export const workflowStages = (w: Workflow): Stage[] => stages.filter((s) => s.workflows.includes(w));

@@ -1,11 +1,12 @@
-/** Which workflow the sidebar shows: A (detection) or B (soundscape indices). Remembered between launches. */
+/** Which workflow the sidebar shows: A (detection), B (soundscape indices) or C (training). Remembered between launches. */
 import type { Workflow } from '$lib/config/stages';
 
 const STORAGE_KEY = 'pamline-workflow';
 
 function initial(): Workflow {
   try {
-    return localStorage.getItem(STORAGE_KEY) === 'B' ? 'B' : 'A';
+    const v = localStorage.getItem(STORAGE_KEY);
+    return v === 'B' || v === 'C' ? v : 'A';
   } catch {
     return 'A'; // storage unavailable
   }

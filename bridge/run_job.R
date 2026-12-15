@@ -11,7 +11,8 @@
 #            "recall_state" | "recall_draw" | "recall_report" |
 #            "occupancy_build" | "occupancy_results" | "model_input" |
 #            "soundscape" | "soundscape_results" | "soundscape_vis" |
-#            "report_preview" | "report",
+#            "report_preview" | "report" |
+#            "label_state" | "label_import" | "label_export" | "label_rename" | "label_clips_plan" | "label_clips_run",
 #     "project": "<project folder or config.yml>",
 #     "config": "<settings file anywhere; wins over the folder's own>",   (optional)
 #     "target": "<new settings file>",     (project_create, config_save_as; project_create defaults to <project>/config/config.yml)
@@ -29,6 +30,7 @@
 #     "with_pool": true,                                      (validation_state: also count events)
 #     "response": "detection" | "counts", "standardize": false (model_input)
 #     "formats": ["html", "excel"]                            (report)
+#     "label": { "clips_dir": "...", "clip_s": 3, ... }          (label_* jobs: folders and settings, see training_helpers.R)
 #     "changes": [{"section": "birdnet", "key": "workers", "value": 8}]  (config_save)
 #   }
 #
@@ -49,6 +51,7 @@ source(file.path(bridge_dir, "soundscape_plots.R"))
 source(file.path(bridge_dir, "activity_plots.R"))
 source(file.path(bridge_dir, "export_helpers.R"))
 source(file.path(bridge_dir, "location_helpers.R"))
+source(file.path(bridge_dir, "training_helpers.R"))
 `%||%` <- function(a, b) if (is.null(a)) b else a
 # no animated progress bars: the app shows progress from the events
 options(cli.progress_show_after = Inf, cli.dynamic = FALSE, cli.num_colors = 1)
@@ -2079,6 +2082,130 @@ job_location_apply <- function(cfg) {
   list(status = "ok")
 }
 
+# ---- Workflow C (Training): annotation tables and training clips ----------
+# The boxes live in <project>/training/label_project/annotations.csv, the same file
+# pamline's pam_label_app() reads and writes, so the app and R can be used in turn.
+
+tr_project_dirs <- function(cfg) tr_dirs(cfg$paths$project_root %||% getwd(), job$label)
+
+tr_load <- function(path) {
+  if (!file.exists(path)) return(pam_label_table())
+  pam_label_table(data.table::fread(path, encoding = "UTF-8", colClasses = "character"))
+}
+
+tr_save <- function(tbl, path) {
+  dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+  tmp <- paste0(path, ".tmp")
+  pam_label_write(tbl, tmp, format = "csv")
+  if (!file.rename(tmp, path)) {
+    unlink(tmp)
+    stop("Could not replace ", path, call. = FALSE)
+  }
+  invisible(path)
+}
+
+emit_label_state <- function(cfg, d = tr_project_dirs(cfg)) {
+  tbl <- tr_load(d$annotations)
+  s <- pam_label_summary(tbl)
+  chk <- if (nrow(tbl)) tryCatch(pam_label_check(tbl), error = function(e) NULL) else NULL
+  issues <- if (is.data.frame(chk)) chk else chk$issues
+  pd_emit("label_state", dirs = d, exists = file.exists(d$annotations), n = nrow(tbl),
+          n_files = length(unique(stats::na.omit(tbl$file))),
+          by_species = tr_rows(s$by_species), by_file = tr_rows(s$by_file),
+          issues = tr_rows(issues), n_issues = NROW(issues),
+          audio_dir = tr_session_audio_dir(d$label_dir),
+          complete = I(tr_session_done(d$label_dir)),
+          clips_manifest = file.exists(file.path(d$clips, "manifest.csv")))
+}
+
+job_label_state <- function(cfg) {
+  emit_label_state(cfg)
+  list(status = "ok")
+}
+
+# Read a table from other software (Raven, Audacity, CSV) and add it to the project's boxes.
+job_label_import <- function(cfg) {
+  l <- job$label %||% list()
+  path <- tr_get(l, "path")
+  if (is.null(path) || !file.exists(path)) return(list(status = "failed", message = "Choose a table file to import."))
+  d <- tr_project_dirs(cfg)
+  fmt <- tr_get(l, "format")
+  audio_dir <- tr_get(l, "audio_dir")
+  if (!is.null(audio_dir) && !dir.exists(audio_dir)) audio_dir <- NULL
+  new <- pam_label_read(path, format = fmt, audio_dir = audio_dir)
+  rep <- attr(new, "import_report") %||% list()
+  mode <- tr_choice(l, "mode", c("merge", "replace"), "merge")
+  if (!isTRUE(l$preview)) {
+    tr_save(pam_label_merge(tr_load(d$annotations), new, mode = mode), d$annotations)
+  }
+  pd_emit("label_imported", path = path, format = rep$format %||% fmt, rows_read = rep$rows_read %||% nrow(new),
+          n_flagged = rep$n_flagged %||% 0L, flags = tr_rows(rep$flags, 100L),
+          unmatched_files = I(utils::head(as.character(rep$unmatched_files %||% character()), 50L)),
+          preview = tr_rows(new, 20L), saved = !isTRUE(l$preview), mode = mode)
+  emit_label_state(cfg, d)
+  list(status = "ok")
+}
+
+# Rename labels, or merge several into one (fixes typos such as "Pied Imperial Pigeon3").
+# The file before the change is kept in label_project/backups/.
+job_label_rename <- function(cfg) {
+  l <- job$label %||% list()
+  d <- tr_project_dirs(cfg)
+  if (!file.exists(d$annotations)) return(list(status = "failed", message = "There are no boxes yet."))
+  tbl <- tr_load(d$annotations)
+  res <- tryCatch(tr_rename_labels(tbl, unlist(l$from), l$to), error = function(e) e)
+  if (inherits(res, "error")) return(list(status = "failed", message = conditionMessage(res)))
+  if (res$n > 0L) {
+    bdir <- file.path(d$label_dir, "backups")
+    dir.create(bdir, recursive = TRUE, showWarnings = FALSE)
+    backup <- file.path(bdir, paste0("annotations.", format(Sys.time(), "%Y%m%d-%H%M%S"), ".csv"))
+    file.copy(d$annotations, backup)
+    tr_save(res$tbl, d$annotations)
+  }
+  pd_emit("label_renamed", n = res$n, to = trimws(l$to), from = I(as.character(unlist(l$from))))
+  emit_label_state(cfg, d)
+  list(status = "ok")
+}
+
+# Write the project's boxes as Raven, Audacity or CSV.
+job_label_export <- function(cfg) {
+  l <- job$label %||% list()
+  d <- tr_project_dirs(cfg)
+  tbl <- tr_load(d$annotations)
+  if (!nrow(tbl)) return(list(status = "failed", message = "There are no boxes to export yet."))
+  fmt <- tr_choice(l, "format", c("raven", "audacity", "csv"), "raven")
+  by_file <- tr_flag(l, "by_file", FALSE)
+  target <- tr_get(l, "path", tr_export_target(d$label_dir, fmt, by_file))
+  files <- pam_label_write(tbl, target, format = fmt, by_file = by_file)
+  pd_emit("label_exported", format = fmt, files = I(as.character(files)))
+  list(status = "ok")
+}
+
+# Plan (dry run) or cut the training clips with pam_label_clips().
+job_label_clips <- function(cfg, dry_run) {
+  d <- tr_project_dirs(cfg)
+  if (!file.exists(d$annotations)) return(list(status = "failed", message = "There are no boxes yet: label recordings or import a table first."))
+  args <- tryCatch(tr_clips_args(job$label, dry_run = dry_run), error = function(e) e)
+  if (inherits(args, "error")) return(list(status = "failed", message = conditionMessage(args)))
+  audio_dir <- tr_get(job$label, "audio_dir", tr_session_audio_dir(d$label_dir))
+  if (is.null(audio_dir) || !dir.exists(audio_dir)) {
+    return(list(status = "failed", message = "Choose the folder that holds the recordings."))
+  }
+  pd_emit("stage", stage = "clips", label = if (dry_run) "Planning clips" else "Cutting clips")
+  res <- with_log_events(do.call(pam_label_clips, c(list(annotations = tr_load(d$annotations), audio_dir = audio_dir,
+                                                       out_dir = d$clips, test_dir = d$test, quiet = FALSE), args)))
+  status <- table(factor(res$clips$status %||% character(), levels = c("created", "existing", "failed")))
+  tc <- res$train_check
+  pd_emit("clips_plan", dry_run = dry_run, out_dir = res$out_dir, test_dir = res$test_dir,
+          summary = tr_rows(res$summary), skipped = tr_rows(res$skipped), n_skipped = NROW(res$skipped),
+          n_clips = NROW(res$clips), created = status[["created"]], existing = status[["existing"]], failed = status[["failed"]],
+          train_check = if (is.null(tc)) NULL else list(ok = isTRUE(tc$ok), classes = tr_rows(tc$classes), issues = I(as.character(tc$issues))))
+  if (!dry_run && status[["failed"]] > 0L) {
+    return(list(status = "failed", message = sprintf("%d clip(s) could not be cut. See the log.", status[["failed"]])))
+  }
+  list(status = "ok")
+}
+
 # Turn pamline's log messages into events while `expr` runs.
 # Last ERROR line pamline logged, so a failure message can say what went wrong.
 pd_state <- new.env()
@@ -2153,6 +2280,12 @@ result <- tryCatch(
          soundscape_vis = job_soundscape_vis(cfg),
          report_preview = job_report_preview(cfg),
          report = job_report(cfg),
+         label_state = job_label_state(cfg),
+         label_import = job_label_import(cfg),
+         label_export = job_label_export(cfg),
+         label_rename = job_label_rename(cfg),
+         label_clips_plan = job_label_clips(cfg, dry_run = TRUE),
+         label_clips_run = job_label_clips(cfg, dry_run = FALSE),
          list(status = "failed", message = paste("unknown job:", job$job))),
   error = function(e) list(status = "failed", message = conditionMessage(e)))
 

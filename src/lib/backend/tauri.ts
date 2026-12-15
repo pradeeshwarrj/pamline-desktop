@@ -31,7 +31,8 @@ export interface JobSpec {
     | 'scan' | 'scan_results' | 'check_deployments' | 'calibration_results' | 'calibrate' | 'calibration_apply' | 'activity_state' | 'activity_run' | 'export_state' | 'export_run' | 'location_state' | 'location_download' | 'location_find' | 'location_apply' | 'filter_info' | 'filter'
     | 'std_state' | 'std_plan' | 'standardize'
     | 'project_create' | 'config_save_as' | 'model_info' | 'model_download'
-    | 'diagnostics' | 'example_project';
+    | 'diagnostics' | 'example_project'
+    | 'label_state' | 'label_import' | 'label_export' | 'label_rename' | 'label_clips_plan' | 'label_clips_run';
   project: string;
   birdnet?: Record<string, unknown>;
   sample_n?: number | null;
@@ -61,6 +62,8 @@ export interface JobSpec {
   export?: Record<string, unknown>;
   /** location_find / location_apply: where and when (mode, latitude, longitude, months), the threshold and, to save, the ticked rows. */
   location?: Record<string, unknown>;
+  /** label_* jobs (Workflow C): folders, the table to import or export, and the clip settings. */
+  label?: Record<string, unknown>;
   /** check_deployments: also write a corrected copy of the sheet. */
   fix?: boolean;
 }

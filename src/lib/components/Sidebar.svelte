@@ -93,9 +93,11 @@
   </div>
 
   <Pills label={t('workflow.label')} bind:value={() => workflow.current, switchWorkflow} options={[
-    { value: 'A', label: t('workflow.a') },
-    { value: 'B', label: t('workflow.b') }
+    { value: 'A', label: 'A' },
+    { value: 'B', label: 'B' },
+    { value: 'C', label: 'C' }
   ]} />
+  <span class="wfname">{t(`workflow.${workflow.current.toLowerCase()}`)}</span>
 
   <ol class="steps">
     {#each visible as stage (stage.id)}
@@ -150,12 +152,14 @@
     background: var(--sidebar);
     border-right: 1px solid var(--line);
     overflow-y: auto;
+    scrollbar-gutter: stable;   /* the steps of workflow A need a scrollbar on short windows; keep its space so switching workflows does not resize the sidebar */
   }
   .brand { display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-2); }
   .names { display: flex; flex-direction: column; }
   .app { font-weight: var(--weight-bold); font-size: var(--text-lg); letter-spacing: -0.01em; }
   .project { font-size: var(--text-xs); color: var(--muted); }
 
+  .wfname { margin: calc(var(--space-2) * -1) 0 0 var(--space-1); font-size: var(--text-sm); color: var(--muted); }
   .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
   .step {
     display: flex;
