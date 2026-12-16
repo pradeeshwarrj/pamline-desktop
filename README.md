@@ -25,10 +25,15 @@ activity and richness, and write reports and data packages.
 Bio, H, M, NDSI), with 24-hour diel profiles, day and night box plots and an HTML
 report.
 
-**Version 1.1.0** matches pamline 1.1.0. It adds a species list for your study
-area (BirdNET's Geomodel V4.0 or the older v2.4 location model), a menu in
-every table column to sort and filter, and a species chooser in the Validate
-step. Version 1.0.0 was the first stable release. See [CHANGELOG.md](CHANGELOG.md) for what is new, and
+`Workflow C (Training)`: label sounds on spectrograms, cut them into training
+clips and train your own BirdNET classifier, then use it in Workflow A.
+
+**Version 1.2.0** matches pamline 1.2.0. It adds Workflow C: a Label step to draw
+and name boxes on spectrograms (or import Raven, Audacity and CSV tables), a
+Clips step that cuts one folder of clips per label, and a Train step that trains
+a classifier with BirdNET-Analyzer 3.0 and shows how well it finds each species.
+Version 1.1.0 added a species list for your study area, and 1.0.0 was the first
+stable release. See [CHANGELOG.md](CHANGELOG.md) for what is new, and
 [How to cite](#citing-pamline-desktop-pamline-and-birdnet) if you use it in your
 work.
 
@@ -125,7 +130,8 @@ defaults and more) are under **More settings**.
 
 Follow the steps in the sidebar. Each step reads the results of the one before and
 saves its own, so you can stop at any point and carry on later. The **Workflow**
-toggle in the sidebar switches between A (detection) and B (soundscape).
+toggle in the sidebar switches between A (detection), B (soundscape) and C
+(training a classifier).
 
 ### The settings file
 
@@ -158,6 +164,9 @@ records the project folder, so the paths inside still work.
 | A | **Export** | `pam_export_pamdp()`, `pam_export_darwincore()` | Writes the results as a pamDP data package or as Darwin Core (a table, or a full archive for GBIF), with title, license and the people behind the dataset |
 | B | **Soundscape** | `pam_soundscape_run()` | Computes the chosen acoustic indices per recording in batches, in R or in Python (maad), with progress, stop and continue; results made with other settings are moved to an `old_*` folder, not mixed in |
 | B | **Visualize** | `pam_soundscape_run_vis()` | Makes 24-hour diel plots, day and night comparisons (box-and-whisker plots) and an HTML report; works on the recordings analysed so far |
+| C | **Label** | the files of `pam_label_app()`, `pam_label_read()`, `pam_label_write()` | Draw, move and resize boxes around sounds on a spectrogram of each recording and name them, with species suggestions; import and export Raven, Audacity and CSV tables |
+| C | **Clips** | `pam_label_clips()` | Cuts the labelled sounds into one folder of clips per label (with background and test clips if you want them), after a dry run that counts them; rename or merge labels |
+| C | **Train** | `pam_birdnet_setup("training")`, `pam_birdnet_train_prepare()`, `pam_birdnet_train()` | Sets up BirdNET-Analyzer 3.0 when you ask, checks the clips, trains a classifier with live scores, compares runs, shows the test scores per class and points Workflow A at the model |
 
 > **Note:** In workflow B the Project step also has the soundscape settings:
 > window length, high-pass, day hours, which indices to compute, the engine (R or
@@ -229,10 +238,36 @@ overall and by species, for each confidence threshold. The files are pamline's o
 `recall_by_species_threshold.csv`), so `pam_annotate()` and `pam_recall_report()`
 in R work on the same project, and the Report step includes the table.
 
+## Training your own classifier
+
+Workflow C trains a BirdNET classifier for sounds the global model does not know
+well, inside the open project (everything goes to `<project>/training/`):
+
+1. **Label**: add recordings (drag them onto the window) and draw a box around
+   each sound. Name it (species are suggested with their scientific names, also
+   from a species list of your own) and add the sound type, sex, life stage,
+   confidence or notes if you like. Boxes are saved as you work, in the files
+   `pam_label_app()` uses, so you can label in R and in the app in turn. Tables
+   from Raven, Audacity or a CSV file can be imported instead. Under
+   **Display…** are the FFT size, contrast, gain, grid lines and box tags.
+2. **Clips**: choose the clip length and the other settings, look at the dry run
+   (clips per label) and cut the clips: one folder per label, plus background
+   clips and a test folder if you ask for them.
+3. **Train**: the first time, **Set up** downloads the training environment
+   (BirdNET-Analyzer 3.0 and TensorFlow, about 1 GB, plus BirdNET's v2.4 base
+   model, 125 MB). Then name the model, change any settings and **Start
+   training**. Classifiers are trained on the v2.4 base model, so Workflow A
+   can run them. With test clips, **Show** gives precision, recall and F1 per
+   class (at each class's best threshold or at 0.5) and the true and false
+   positives and negatives. **Keep for later runs** saves the prepared clips
+   as a training data cache, so a later run with other settings can skip
+   reading the audio. **Use in Workflow A** makes the project detect with the
+   new classifier.
+
 ## Long runs and resumability
 
-- While Detect, Filter, Standardize, Scan, Soundscape, Process, Report, a Recall draw or a
-  model download run, the computer is kept from going to sleep on its own. Closing the lid or
+- While Detect, Filter, Standardize, Scan, Soundscape, Process, Report, a Recall draw, a
+  model download, cutting training clips, setting up the training environment or training run, the computer is kept from going to sleep on its own. Closing the lid or
   choosing Sleep yourself still sleeps it.
 - Closing the window during a run asks first. Stopping is safe: the run
   continues where it stopped on the next **Start**.
@@ -243,6 +278,8 @@ in R work on the same project, and the Report step includes the table.
 |---|---|---|---|
 | Analysis engine | `%LOCALAPPDATA%\org.pamline.desktop\runtime` | `~/Library/pamline/runtime` | `~/.local/share/pamline/runtime` |
 | Downloaded models | `%LOCALAPPDATA%\org.pamline.desktop\models` | `~/Library/pamline/models` | `~/.local/share/pamline/models` |
+| Training environment (Workflow C) | `%LOCALAPPDATA%\org.pamline.desktop\venvs\birdnet-training` | `~/Library/pamline/venvs/birdnet-training` | `~/.local/share/pamline/venvs/birdnet-training` |
+| Prepared recordings of the Label step (clear them there) | `%APPDATA%\org.pamline.desktop\label_cache` | `~/Library/Application Support/org.pamline.desktop/label_cache` | `~/.local/share/org.pamline.desktop/label_cache` |
 | Your project, results and settings | the project folder you chose | | |
 
 The models folder has one subfolder per model (`birdnet-v2.4`, `birdnet-v3.0`,
@@ -294,10 +331,14 @@ pnpm test:table                              # sorting and filtering of tables
 pnpm test:validate                           # choosing a species in Validate
 pnpm test:recall                             # Recall: answers and species suggestions
 pnpm test:timezones                          # time zone suggestions on the Project step
+pnpm test:clips                              # Workflow C: the clips plan
+pnpm test:train                              # Workflow C: training settings, scores and runs
+pnpm test:label                              # Workflow C: boxes, views and species suggestions on the Label step
 cd src-tauri && cargo test --lib             # Rust
 cd .. && Rscript bridge/tests/test_protocol.R
 Rscript bridge/tests/test_config_edit.R <path to pamline's config_template.yml>
 Rscript bridge/tests/test_location_helpers.R # species list and matching of names
+Rscript bridge/tests/test_training_helpers.R # Workflow C: folders, settings, models, caches, species lists
 python bridge/tests/test_fetch_file.py       # resumable downloads (also test_download_location_model.py, test_geomodel_v4.py)
 ```
 
@@ -316,7 +357,9 @@ interface (Svelte)  <->  Rust (Tauri)  <->  Rscript bridge/run_job.R <job.json> 
   (`bridge/pamline_patches.R`).
 
 See [`bridge/README.md`](bridge/README.md) for the jobs and
-[HOW-TO-CHANGE.md](HOW-TO-CHANGE.md) for where each kind of change goes.
+[HOW-TO-CHANGE.md](HOW-TO-CHANGE.md) for where each kind of change goes. A full
+handoff (architecture, code map, jobs, build and release, feature notes, gotchas) is in
+[`docs/handoff/`](docs/handoff/README.md).
 
 ### Layout
 
@@ -340,7 +383,7 @@ src-tauri/       Rust (jobs, first-launch setup, runtime lookup) and app setting
 
 | Workflow | What it checks or does |
 |---|---|
-| `tests` | Types for the interface, its own tests (tables, Validate, Recall), the Rust tests and the R and Python bridge tests, on every push. |
+| `tests` | Types for the interface, its own tests (tables, Validate, Recall, Clips, Train, Label), the Rust tests and the R and Python bridge tests, on every push. |
 | `runtime-check` | Builds the analysis engine on Windows, both Macs and Linux and runs its smoke test. |
 | `runtime-pack` | Packs the engine as the installer will, unpacks it somewhere else and runs the smoke test from there. |
 | `app engine checks` (`model-check.yml`) | Downloads BirdNET's own model and runs a detection with it; runs the example project, Scan, Process and the diagnostics file through the app's engine. |
@@ -370,7 +413,7 @@ you use pamline Desktop in your work (this is the same text that
 `citation("pamline")` prints in R):
 
 > Pradeeshwar, R. J. and Babu, S. (2026). *pamline: End-to-End
-> Passive Acoustic Monitoring Workflow*. R package version 1.1.0.
+> Passive Acoustic Monitoring Workflow*. R package version 1.2.0.
 > <https://pradeeshwarrj.github.io/pamline/>
 
 If you ran the BirdNET detection step, please also cite BirdNET:
@@ -387,7 +430,7 @@ format and checksums in `species_list.json`.
 To cite the app itself, use the "Cite this repository" button on GitHub (it reads
 [`CITATION.cff`](CITATION.cff)), or:
 
-> Pradeeshwar, R. J. and Babu, S. (2026). *pamline Desktop* (version 1.1.0)
+> Pradeeshwar, R. J. and Babu, S. (2026). *pamline Desktop* (version 1.2.0)
 > [Computer software]. <https://github.com/pradeeshwarrj/pamline-desktop>
 
 In your methods, please also name the versions you used (**Save diagnostics**

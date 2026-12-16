@@ -41,6 +41,9 @@ jobs:
       - name: Training clips plan
         run: pnpm test:clips
 
+      - name: Training step logic
+        run: pnpm test:train
+
       - name: Time zone suggestions
         run: pnpm test:timezones
 

@@ -15,11 +15,13 @@ export interface SpectrogramData {
   /** dB at the quiet and loud ends of the colour scale */
   lowDb: number;
   highDb: number;
+  /** the loud end of the sounds (99.9th percentile, dB): the reference for a fixed contrast and gain */
+  topDb: number;
   maxHz: number;
   duration: number;
 }
 
-const FFT_SIZE = 1024;
+const FFT_SIZE = 1024; // default window; the Label step lets the user choose 512, 1024 or 2048
 
 /** Mix all channels to mono. */
 function mono(buffer: AudioBuffer): Float32Array {
@@ -67,24 +69,26 @@ function fft(re: Float64Array, im: Float64Array): void {
  * Compute the spectrogram of an audio buffer.
  * @param targetCols about how many time columns to produce (canvas width)
  * @param maxHz highest frequency to keep (pamline's spec_max_hz, 12 kHz by default)
+ * @param fftSize window length in samples (a power of two); longer = finer frequencies, coarser time
  */
-export function computeSpectrogram(buffer: AudioBuffer, targetCols: number, maxHz: number): SpectrogramData {
+export function computeSpectrogram(buffer: AudioBuffer, targetCols: number, maxHz: number, fftSize = FFT_SIZE): SpectrogramData {
+  const N = [256, 512, 1024, 2048, 4096].includes(fftSize) ? fftSize : 1024;
   const samples = mono(buffer);
   const sr = buffer.sampleRate;
   const top = Math.min(maxHz, sr / 2);
-  const rows = Math.max(1, Math.floor((top / sr) * FFT_SIZE));
-  const hop = Math.max(32, Math.floor((samples.length - FFT_SIZE) / Math.max(1, targetCols)));
-  const cols = Math.max(1, Math.floor((samples.length - FFT_SIZE) / hop) + 1);
+  const rows = Math.max(1, Math.floor((top / sr) * N));
+  const hop = Math.max(32, Math.floor((samples.length - N) / Math.max(1, targetCols)));
+  const cols = Math.max(1, Math.floor((samples.length - N) / hop) + 1);
 
-  const window = new Float64Array(FFT_SIZE);
-  for (let i = 0; i < FFT_SIZE; i++) window[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (FFT_SIZE - 1));
+  const window = new Float64Array(N);
+  for (let i = 0; i < N; i++) window[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (N - 1));
 
   const values = new Float32Array(cols * rows);
-  const re = new Float64Array(FFT_SIZE);
-  const im = new Float64Array(FFT_SIZE);
+  const re = new Float64Array(N);
+  const im = new Float64Array(N);
   for (let c = 0; c < cols; c++) {
     const start = c * hop;
-    for (let i = 0; i < FFT_SIZE; i++) {
+    for (let i = 0; i < N; i++) {
       re[i] = (samples[start + i] ?? 0) * window[i];
       im[i] = 0;
     }
@@ -103,9 +107,10 @@ export function computeSpectrogram(buffer: AudioBuffer, targetCols: number, maxH
   sample.sort((a, b) => a - b);
   const pick = (q: number) => sample[Math.min(sample.length - 1, Math.floor(q * sample.length))];
   const lowDb = pick(0.55);
-  const highDb = Math.max(lowDb + 20, pick(0.999));
+  const topDb = pick(0.999);
+  const highDb = Math.max(lowDb + 20, topDb);
 
-  return { values, cols, rows, lowDb, highDb, maxHz: top, duration: buffer.duration };
+  return { values, cols, rows, lowDb, highDb, topDb, maxHz: top, duration: buffer.duration };
 }
 
 /** "#rrggbb" or "rgb(r, g, b)" → [r, g, b] */

@@ -54,7 +54,7 @@ export const isActive = (s: JobStatus) =>
   s === 'starting' || s === 'scanning' || s === 'running' || s === 'stopping';
 
 /** Stages after which the job counts as "running" (anything but scanning first). */
-const MAIN_STAGES = new Set(['detect', 'filter', 'standardize', 'soundscape']);
+const MAIN_STAGES = new Set(['detect', 'filter', 'standardize', 'soundscape', 'train', 'train_setup']);
 /** Stages shown as "preparing" before the main work starts. */
 const PREP_STAGES = new Set(['scan', 'std_inspect']);
 

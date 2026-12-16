@@ -14,6 +14,7 @@ inside the installer. Users never install R, Python or ffmpeg.
 | TensorFlow | 2.21 (2.16 on Intel Macs) | PyPI |
 | ffmpeg | 8.x | conda-forge |
 | pandoc | 3.x (for the HTML report) | conda-forge |
+| uv | 0.13 (builds Workflow C's training environment when the user asks) | conda-forge |
 
 `pixi.toml` is the recipe and `pixi.lock` records the exact versions (commit
 it). It is solved for Windows, Apple Silicon Mac, Intel Mac and Linux. The
@@ -23,7 +24,10 @@ library, no `.Rprofile`).
 BirdNET's own model is **not** part of the runtime: it is non-commercially
 licensed, so the user downloads it from inside the app
 (`bridge/download_model.py`). The location models for the species list are
-downloaded the same way (`bridge/download_location_model.py`).
+downloaded the same way (`bridge/download_location_model.py`). BirdNET-Analyzer
+3.0, which Workflow C trains with, is not in the runtime either: the Train step
+builds its own environment with uv when the user asks, in the app's `venvs`
+folder (about 1 GB), and fetches BirdNET's v2.4 base model into it.
 
 ## Build and test it
 

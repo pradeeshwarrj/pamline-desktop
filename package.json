@@ -1,6 +1,6 @@
 {
   "name": "pamline-desktop",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Desktop app for the pamline R package for passive acoustic monitoring workflow",
   "type": "module",
   "scripts": {
@@ -14,6 +14,8 @@
     "test:validate": "node scripts/test-validate-species.ts",
     "test:recall": "node scripts/test-recall.ts",
     "test:clips": "node scripts/test-clips.ts",
+    "test:train": "node scripts/test-train.ts",
+    "test:label": "node scripts/test-label.ts",
     "test:timezones": "node scripts/test-timezones.ts",
     "tauri": "tauri"
   },

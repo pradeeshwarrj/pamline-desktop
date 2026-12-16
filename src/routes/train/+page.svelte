@@ -1,8 +1,8 @@
-<!-- Step · Train (Workflow C): the real screen is not built yet, so the app shows "coming soon"; a plain browser shows the demo. -->
+<!-- Step · Train (Workflow C): live inside the app, demo in a plain browser. -->
 <script lang="ts">
   import { inApp } from '$lib/backend/tauri';
-  import ComingSoon from '$lib/components/ComingSoon.svelte';
+  import TrainLive from '$lib/screens/TrainLive.svelte';
   import TrainDemo from '$lib/screens/TrainDemo.svelte';
 </script>
 
-{#if inApp}<ComingSoon stage="train" />{:else}<TrainDemo />{/if}
+{#if inApp}<TrainLive />{:else}<TrainDemo />{/if}

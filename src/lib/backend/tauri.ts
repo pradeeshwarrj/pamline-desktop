@@ -32,7 +32,8 @@ export interface JobSpec {
     | 'std_state' | 'std_plan' | 'standardize'
     | 'project_create' | 'config_save_as' | 'model_info' | 'model_download'
     | 'diagnostics' | 'example_project'
-    | 'label_state' | 'label_import' | 'label_export' | 'label_rename' | 'label_clips_plan' | 'label_clips_run';
+    | 'label_state' | 'label_import' | 'label_export' | 'label_rename' | 'label_clips_plan' | 'label_clips_run'
+    | 'train_state' | 'train_setup' | 'train_run' | 'train_results';
   project: string;
   birdnet?: Record<string, unknown>;
   sample_n?: number | null;
@@ -64,6 +65,8 @@ export interface JobSpec {
   location?: Record<string, unknown>;
   /** label_* jobs (Workflow C): folders, the table to import or export, and the clip settings. */
   label?: Record<string, unknown>;
+  /** train_* jobs (Workflow C): folders, model name, training options, overwrite, test clips, recreate. */
+  train?: Record<string, unknown>;
   /** check_deployments: also write a corrected copy of the sheet. */
   fix?: boolean;
 }

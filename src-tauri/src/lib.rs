@@ -7,6 +7,7 @@
 //   recall.rs      saves recall-check annotations (recall_annotations.csv)
 
 mod jobs;
+mod label;
 mod recall;
 mod runtime;
 mod setup;
@@ -31,7 +32,16 @@ pub fn run() {
             jobs::quit_app,
             validation::save_validation_answer,
             validation::allow_media_folder,
-            recall::save_recall_annotation
+            recall::save_recall_annotation,
+            label::label_probe,
+            label::label_prepare,
+            label::label_read_window,
+            label::label_cache_size,
+            label::label_clear_cache,
+            label::label_list_audio,
+            label::label_load,
+            label::label_save_annotations,
+            label::label_save_session
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {

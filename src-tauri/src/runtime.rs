@@ -73,6 +73,22 @@ impl Runtime {
         cmd
     }
 
+    /// A command that runs one of the runtime's own programs (ffmpeg, ffprobe), with the
+    /// runtime's environment. Falls back to the name alone (found on PATH) when the runtime
+    /// does not have it.
+    pub fn tool_command(&self, name: &str) -> Command {
+        let exe = if cfg!(windows) { format!("{name}.exe") } else { name.to_string() };
+        let candidates = if cfg!(windows) {
+            vec![self.prefix.join("Library").join("bin").join(&exe), self.prefix.join(&exe)]
+        } else {
+            vec![self.prefix.join("bin").join(&exe)]
+        };
+        let program = candidates.into_iter().find(|p| p.is_file()).unwrap_or_else(|| PathBuf::from(&exe));
+        let mut cmd = Command::new(program);
+        self.apply_env(&mut cmd);
+        cmd
+    }
+
     /// The same environment `pixi run` sets up, plus isolation from the
     /// user's own R and Python settings.
     fn apply_env(&self, cmd: &mut Command) {

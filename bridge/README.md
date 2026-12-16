@@ -26,6 +26,7 @@ makes small adjustments inside its own R session (`pamline_patches.R`).
 | `download_model.py` | Downloads BirdNET's global model (standard library only). |
 | `location_helpers.R` | The pieces of the species list: places, months, matching the geomodel's species to the detection model's names, the file the list is saved in. |
 | `geomodel_v4.py` | Runs BirdNET Geomodel V4.0 for the places and weeks (all 48 weeks for the whole year). |
+| `train_base_model.py` | Run with the training environment's Python: check for, or download with a progress bar, the BirdNET v2.4 base model that BirdNET-Analyzer 3.0 trains on (the `birdnet` package's own downloader, from Zenodo). |
 | `download_location_model.py`, `fetch_file.py` | Download the location models (v2.4 from Zenodo, V4.0 from GitHub with a SHA-256 check) and resume after a dropped connection. |
 | `data/` | `birdnet_taxonomy_aliases.csv`: former scientific names of the geomodel's species (built by `build_aliases.py` from BirdNET+ Taxonomy v0.5). |
 | `tests/` | Tests of the helpers: `Rscript bridge/tests/test_protocol.R`, `test_config_edit.R`, `test_location_helpers.R` and the other `test_*.R`; `python bridge/tests/test_fetch_file.py`, `test_download_location_model.py`, `test_geomodel_v4.py`. |
@@ -54,8 +55,12 @@ makes small adjustments inside its own R session (`pamline_patches.R`).
 | `soundscape`, `soundscape_results`, `soundscape_vis` | Acoustic indices per site and day/night; plots and HTML report (needs the `soundecology` R package in the runtime). |
 | `occupancy_build`, `occupancy_results`, `model_input` | Detection histories and the input for occupancy models. |
 | `report_preview`, `report` | What a report would contain; write it (HTML, Excel). |
-| `label_state`, `label_import`, `label_export`, `label_rename` | Workflow C: the project's annotation boxes (`training/label_project/annotations.csv`, the file `pam_label_app()` uses); import Raven, Audacity or CSV tables; export them; rename or merge labels (the old file is kept in `backups/`). Helpers in `training_helpers.R`. |
+| `label_state`, `label_import`, `label_export`, `label_rename` | Workflow C: the project's annotation boxes (`training/label_project/annotations.csv`, the file `pam_label_app()` uses); import Raven, Audacity or CSV tables; export them; rename or merge labels (the old file is kept in `backups/`). `label_state` also sends the species suggestions of the Label step (`label_species`). Helpers in `training_helpers.R`. |
 | `label_clips_plan`, `label_clips_run` | Workflow C: plan (dry run) or cut one folder of training clips per label with `pam_label_clips()`. |
+| `train_state` | Workflow C: training environment (ready, version), dataset check with `pam_birdnet_train_prepare()`, the project's trained models (with their settings and caches) and which one Workflow A uses. |
+| `train_setup` | Workflow C: make the BirdNET-Analyzer 3.0 training environment in the folder `pam_birdnet_setup("training")` plans (uv, about 1 GB, only when the user clicks; `fetch_wheels.py` shows the download), then fetch the BirdNET v2.4 base model with `train_base_model.py`. Next to the app's models folder. |
+| `train_run` | Workflow C: train with pamline's `pam_train_plan()` / `pam_job_*()` / `pam_train_finish()`; `train_progress` events carry the phase and the scores per epoch. `cache_mode` save keeps the prepared clips as `<name>_cache.npz`, load trains on a kept cache (`train_cache` reports what the trainer did with it). Models go to `<project>/training/models/<name>/`. |
+| `train_results` | Workflow C: one trained model in detail (scores per epoch, test evaluation per class with true and false positives and negatives, files). |
 | `diagnostics` | Writes one text file for bug reports; needs no project. |
 
 Settings the screens may change are listed in `EDITABLE` in `run_job.R`.

@@ -11,18 +11,18 @@ const ok = (name: string, fn: () => void) => {
 };
 
 const rows = [
-  { class: 'Great Tit', set: 'train', n_clips: 212 },
-  { class: 'Great Tit', set: 'test', n_clips: 37 },
+  { class: 'Malabar Whistling-Thrush', set: 'train', n_clips: 212 },
+  { class: 'Malabar Whistling-Thrush', set: 'test', n_clips: 37 },
   { class: 'noise', set: 'train', n_clips: 140 },
-  { class: 'Song Thrush', set: 'train', n_clips: 12 },
-  { class: 'Blackbird', set: 'test', n_clips: 3 }
+  { class: 'Nilgiri Flycatcher', set: 'train', n_clips: 12 },
+  { class: 'Malabar Grey Hornbill', set: 'test', n_clips: 3 }
 ];
 
 ok('train and test clips are put side by side per class, largest first', () => {
   const c = clipsByClass(rows);
-  assert.deepEqual(c.map((x) => x.cls), ['Great Tit', 'noise', 'Song Thrush', 'Blackbird']);
-  assert.deepEqual(c[0], { cls: 'Great Tit', train: 212, test: 37, total: 249 });
-  assert.deepEqual(c[3], { cls: 'Blackbird', train: 0, test: 3, total: 3 });
+  assert.deepEqual(c.map((x) => x.cls), ['Malabar Whistling-Thrush', 'noise', 'Nilgiri Flycatcher', 'Malabar Grey Hornbill']);
+  assert.deepEqual(c[0], { cls: 'Malabar Whistling-Thrush', train: 212, test: 37, total: 249 });
+  assert.deepEqual(c[3], { cls: 'Malabar Grey Hornbill', train: 0, test: 3, total: 3 });
 });
 
 ok('no summary gives no classes', () => {
@@ -37,12 +37,12 @@ ok('ties are ordered by name', () => {
 
 ok('noise classes are recognised by the names BirdNET uses, in any case', () => {
   for (const x of ['noise', 'Noise', ' other ', 'Background', 'silence']) assert.ok(isNoiseClass(x), x);
-  assert.ok(!isNoiseClass('Great Tit'));
+  assert.ok(!isNoiseClass('Malabar Whistling-Thrush'));
 });
 
 ok('small classes are those under the minimum, noise left out', () => {
-  assert.deepEqual(smallClasses(clipsByClass(rows)), ['Song Thrush', 'Blackbird']);
-  assert.deepEqual(smallClasses(clipsByClass(rows), 10), ['Blackbird']);
+  assert.deepEqual(smallClasses(clipsByClass(rows)), ['Nilgiri Flycatcher', 'Malabar Grey Hornbill']);
+  assert.deepEqual(smallClasses(clipsByClass(rows), 10), ['Malabar Grey Hornbill']);
 });
 
 ok('totals count train and test clips and see a noise class', () => {

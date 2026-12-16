@@ -24,6 +24,10 @@ keep the window open: when you save a file, the app updates by itself.
 | Where the engine and models are unpacked or kept | `src-tauri/src/setup.rs` |
 | The pamline version inside the app | `PAMLINE_VERSION` in `runtime/scripts/install_r_extras.R` |
 | What the installer contains, and what it is called | `src-tauri/tauri.release.conf.json` and `.github/workflows/release.yml` |
+| The BirdNET-Analyzer version Workflow C trains with | `TRAIN_PACKAGES` in `bridge/run_job.R` (pamline's training options are written for that version) |
+| The training settings on the Train screen, and their default hints | `MAIN_PARAMS`, `MORE_NUMBERS`, `SWITCHES`, `CHOICES` and `ANALYZER_DEFAULTS` in `src/lib/backend/train.svelte.ts` |
+| Where the Label step's species suggestions come from | `job_label_state` in `bridge/run_job.R` (and `tr_species_file_labels()` in `bridge/training_helpers.R` for the user's own list) |
+| How the Label step reads audio (the decode cache) | `src-tauri/src/label.rs` |
 
 ## Examples
 
@@ -70,6 +74,8 @@ In `tokens.css` raise `--radius-xl` (cards) and `--radius-lg` (buttons).
 | `LongJobPanel` | Progress, Stop and the list of files for Standardize, Filter and Detect |
 | `SetupScreen` | The first-start screen that unpacks the analysis engine |
 | `ClipSpectrogram`, `HistoryGrid` | Validation clips; detection-history grids |
+| `SpeciesCombobox` | Species suggestions while typing (Validate, Recall, Label) |
+| `TrainCurve`, `RunsPlot` | Training scores per epoch; training runs compared |
 | `ComingSoon` | Placeholder for steps not built yet |
 
 ## Where the work happens

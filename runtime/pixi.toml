@@ -41,6 +41,7 @@ r-remotes = "*"
 # --- tools ---
 ffmpeg = "*"
 pandoc = "*"          # rmarkdown needs it to write pamline's HTML report
+uv = "*"              # builds the BirdNET training environment (Workflow C), only when the user asks
 # --- Python for BirdNET ---
 python = "3.12.*"
 pip = "*"

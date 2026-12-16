@@ -101,6 +101,12 @@ export const clips = $state({
   complete: [] as string[],
   completeSeeded: false,
   message: '',
+  /** names the project's model knows (BirdNET labels "Scientific_Common"), for the Label step's suggestions */
+  speciesLabels: [] as string[],
+  /** a species list chosen on the Label step (kept in its session.yml), added to the suggestions */
+  speciesFile: '',
+  /** where those names came from */
+  speciesInfo: null as { n: number; n_user: number; user_file: string; user_ok: boolean; n_model: number; n_stock: number; n_geo: number } | null,
   project: ''
 });
 
@@ -112,10 +118,16 @@ function folders(): Record<string, unknown> {
   if (clips.clipsDir) out.clips_dir = clips.clipsDir;
   if (clips.testDir) out.test_dir = clips.testDir;
   if (clips.audioDir) out.audio_dir = clips.audioDir;
+  if (clips.speciesFile) out.species_file = clips.speciesFile;
   return out;
 }
 
 function take(events: JobEvent[]) {
+  const sp = events.find((e) => e.type === 'label_species');
+  if (sp && Array.isArray(sp.labels)) {
+    clips.speciesLabels = sp.labels as string[];
+    clips.speciesInfo = sp as unknown as typeof clips.speciesInfo;
+  }
   const st = events.find((e) => e.type === 'label_state') as unknown as LabelState | undefined;
   if (st) {
     clips.state = st;
@@ -149,7 +161,7 @@ async function run(status: typeof clips.status, spec: Parameters<typeof runJob>[
 }
 
 /** The project's boxes: how many, per label, and problems pamline's check finds. */
-export async function loadLabelState(project: string) {
+export async function loadLabelState(project: string, extra: Record<string, unknown> = {}) {
   if (!project || clipsBusy()) return;
   if (clips.project !== project) {
     clips.project = project;
@@ -160,7 +172,7 @@ export async function loadLabelState(project: string) {
     clips.complete = [];
     clips.completeSeeded = false;
   }
-  await run('loading', { job: 'label_state', project, label: folders() }, 'Could not read the annotations.');
+  await run('loading', { job: 'label_state', project, label: { ...folders(), ...extra } }, 'Could not read the annotations.');
 }
 
 /** Add a table from Raven, Audacity or CSV to the project's boxes (format found from the file). */

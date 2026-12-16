@@ -12,7 +12,8 @@
 #            "occupancy_build" | "occupancy_results" | "model_input" |
 #            "soundscape" | "soundscape_results" | "soundscape_vis" |
 #            "report_preview" | "report" |
-#            "label_state" | "label_import" | "label_export" | "label_rename" | "label_clips_plan" | "label_clips_run",
+#            "label_state" | "label_import" | "label_export" | "label_rename" | "label_clips_plan" | "label_clips_run" |
+#            "train_state" | "train_setup" | "train_run" | "train_results",
 #     "project": "<project folder or config.yml>",
 #     "config": "<settings file anywhere; wins over the folder's own>",   (optional)
 #     "target": "<new settings file>",     (project_create, config_save_as; project_create defaults to <project>/config/config.yml)
@@ -31,6 +32,7 @@
 #     "response": "detection" | "counts", "standardize": false (model_input)
 #     "formats": ["html", "excel"]                            (report)
 #     "label": { "clips_dir": "...", "clip_s": 3, ... }          (label_* jobs: folders and settings, see training_helpers.R)
+#     "train": { "name": "MyModel", "params": {"epochs": 50}, "use_test": true, ... }   (train_* jobs, see job_train_run)
 #     "changes": [{"section": "birdnet", "key": "workers", "value": 8}]  (config_save)
 #   }
 #
@@ -2120,6 +2122,29 @@ emit_label_state <- function(cfg, d = tr_project_dirs(cfg)) {
 
 job_label_state <- function(cfg) {
   emit_label_state(cfg)
+  # Names suggested on the Label step: the project's model labels (as on Validate and Recall), then
+  # the stock BirdNET v2.4 list. A training project often has no model of its own yet, so the stock
+  # list (bundled with the engine) keeps the suggestions working.
+  lab <- tryCatch(model_labels_info(cfg), error = function(e) list(labels = character(), file = ""))
+  lang <- as.character(cfg$birdnet$lang %||% "en_us")
+  stock_dir <- tryCatch(global_model_dir(), error = function(e) NULL)
+  stock <- character()
+  if (!is.null(stock_dir)) {
+    for (f in unique(file.path(stock_dir, "labels", paste0(c(lang, "en_us"), ".txt")))) {
+      stock <- loc_label_lines(f)
+      if (length(stock)) break
+    }
+  }
+  # the species list the user chose (first), and the geomodel V4.0 list when it is downloaded (it
+  # names many more species than the v2.4 detection model)
+  user_file <- tr_get(job$label, "species_file", "")
+  user <- tr_species_file_labels(user_file)
+  geo_file <- tryCatch(file.path(geomodel_v4_dir(), "labels.txt"), error = function(e) "")
+  geo <- tr_species_file_labels(geo_file)
+  labels <- unique(c(user, lab$labels, stock, geo))
+  pd_emit("label_species", labels = I(labels), n = length(labels), file = lab$file,
+          n_user = length(user), user_file = as.character(user_file), user_ok = !nzchar(user_file) || length(user) > 0L,
+          n_model = length(lab$labels), n_stock = length(stock), n_geo = length(geo))
   list(status = "ok")
 }
 
@@ -2146,7 +2171,7 @@ job_label_import <- function(cfg) {
   list(status = "ok")
 }
 
-# Rename labels, or merge several into one (fixes typos such as "Pied Imperial Pigeon3").
+# Rename labels, or merge several into one (fixes typos such as "Malabar Grey Hornbill3").
 # The file before the change is kept in label_project/backups/.
 job_label_rename <- function(cfg) {
   l <- job$label %||% list()
@@ -2204,6 +2229,284 @@ job_label_clips <- function(cfg, dry_run) {
     return(list(status = "failed", message = sprintf("%d clip(s) could not be cut. See the log.", status[["failed"]])))
   }
   list(status = "ok")
+}
+
+# ---- Workflow C (Training): the Train step ------------------------------------
+# BirdNET-Analyzer's trainer runs in its own Python environment, made once with uv when the
+# user asks (it downloads about 1 GB). A run uses pamline's own pieces: pam_train_plan() checks
+# everything and builds the command, pam_job_*() runs it without blocking R (so progress can be
+# reported while it trains) and pam_train_finish() writes the run record, as pam_birdnet_train() does.
+tr_pam <- function(name) get(name, envir = asNamespace("pamline"))
+
+train_env_dir <- function() tr_train_env_dir(job$models_dir, tr_pam("pam_birdnet_env_dir")("training"))
+train_models_dir <- function(cfg) file.path(tr_project_dirs(cfg)$root, "models")
+
+train_env_info <- function() {
+  envdir <- train_env_dir()
+  ready <- file.exists(tr_pam("pam_birdnet_train_bin")(envdir))
+  version <- NA_character_
+  if (ready) {
+    py <- tr_pam("pam_birdnet_python_path")(envdir)
+    out <- tryCatch(processx::run(py, c("-c", "import importlib.metadata as m; print(m.version('birdnet-analyzer'))"),
+                                  error_on_status = FALSE, timeout = 60)$stdout, error = function(e) "")
+    v <- trimws(strsplit(out, "\n", fixed = TRUE)[[1]])
+    v <- v[grepl("^[0-9]", v)]
+    if (length(v)) version <- v[length(v)]
+  }
+  uv <- tr_pam("pam_find_uv")()
+  list(dir = envdir, exists = dir.exists(envdir), ready = ready, version = version,
+       model_ready = ready && analyzer_model_ready(envdir), model_mb = 125,
+       uv = !is.na(uv), uv_path = if (is.na(uv)) NULL else uv)
+}
+
+# BirdNET-Analyzer 3.0 trains on top of a BirdNET base model, which the `birdnet` package in the
+# environment downloads (from Zenodo) into its own app data folder the first time. pamline
+# trains on the 2.4 model (--birdnet 2.4, about 125 MB). The app fetches it during setup with
+# train_base_model.py, which uses that same downloader with a progress callback, so the
+# download shows a percentage and the trainer finds the model where it looks for it.
+analyzer_base_model <- function(envdir, fetch = FALSE) {
+  py <- tr_pam("pam_birdnet_python_path")(envdir)
+  if (!file.exists(py)) return(list(ok = FALSE, problem = "The training environment is not set up."))
+  problem <- NULL
+  relay <- function(line, proc) {
+    if (!fetch) return(invisible())
+    cat(line, "\n", sep = "")                       # progress lines already use the app's protocol
+    flush(stdout())
+    if (grepl('"type": "download_failed"', line, fixed = TRUE)) {
+      problem <<- tryCatch(jsonlite::fromJSON(sub("^@@PAM ", "", line))$message, error = function(e) line)
+    }
+  }
+  res <- tryCatch(
+    processx::run(py, c("-u", file.path(bridge_dir, "train_base_model.py"), if (fetch) "--fetch" else "--check"),
+                  error_on_status = FALSE, stderr_to_stdout = TRUE, stdout_line_callback = relay, echo_cmd = FALSE,
+                  timeout = if (fetch) Inf else 120),
+    error = function(e) list(status = 127L))
+  list(ok = identical(res$status, 0L), problem = problem)
+}
+analyzer_model_ready <- function(envdir) analyzer_base_model(envdir)$ok
+
+# Download the base model; stops with a message when it fails.
+fetch_analyzer_model <- function(envdir) {
+  res <- analyzer_base_model(envdir, fetch = TRUE)
+  if (!res$ok) stop(res$problem %||% "BirdNET's base model could not be downloaded.", call. = FALSE)
+  invisible(TRUE)
+}
+
+# The training folder (the Clips step's by default) and the test folder (used when it holds clips).
+train_folders <- function(cfg) {
+  tr <- job$train %||% list()
+  d <- tr_project_dirs(cfg)
+  data_dir <- tr_get(tr, "data_dir", d$clips)
+  test_dir <- tr_get(tr, "test_dir", d$test)
+  has_test <- dir.exists(test_dir) && length(list.dirs(test_dir, recursive = FALSE)) > 0L
+  list(data_dir = data_dir, test_dir = test_dir, has_test = has_test, models_dir = train_models_dir(cfg))
+}
+
+job_train_state <- function(cfg) {
+  f <- train_folders(cfg)
+  prep <- if (dir.exists(f$data_dir)) {
+    tryCatch(pamline::pam_birdnet_train_prepare(f$data_dir, quiet = TRUE), error = function(e) list(error = conditionMessage(e)))
+  } else NULL
+  bc <- cfg$birdnet
+  in_use <- if (!is.null(bc$model_dir) && !is.null(bc$classifier_name)) {
+    md <- bc$model_dir
+    if (!fs::is_absolute_path(md)) md <- file.path(cfg$paths$project_root, md)
+    file.path(pd_norm(md), sub("\\.tflite$", "", bc$classifier_name, ignore.case = TRUE))
+  } else NULL
+  pd_emit("train_state", env = train_env_info(),
+          data_dir = f$data_dir, test_dir = f$test_dir, has_test = f$has_test, data_exists = dir.exists(f$data_dir),
+          dataset = if (is.null(prep)) NULL else list(ok = isTRUE(prep$ok), error = prep$error,
+                                                      classes = tr_rows(prep$classes, 500L), issues = I(as.character(prep$issues))),
+          models_dir = f$models_dir, models = tr_models_list(f$models_dir), caches = tr_caches_list(f$models_dir),
+          in_use = in_use)
+  list(status = "ok")
+}
+
+# The BirdNET-Analyzer version the app installs: pamline's training options are written for it
+# (pam_train_param_spec()), and another Analyzer may name its options differently. The train
+# extra brings Optuna, for autotune.
+TRAIN_PACKAGES <- "birdnet-analyzer[train]==3.0.0"
+
+# Run uv; its messages go to the log. Stops with a clear message when it fails.
+run_uv <- function(uv, args, what) {
+  res <- tryCatch(
+    processx::run(uv, args, error_on_status = FALSE, stderr_to_stdout = TRUE, echo_cmd = FALSE,
+                  env = c("current", UV_NO_PROGRESS = "1"),
+                  stdout_line_callback = function(line, proc) {
+                    if (nzchar(trimws(line))) pd_emit("log", level = "INFO", stage = "train_setup", text = line)
+                  }),
+    error = function(e) list(status = 127L, stdout = conditionMessage(e)))
+  if (!identical(res$status, 0L)) stop(sprintf("uv failed while %s (exit status %s). See the log.", what, res$status), call. = FALSE)
+  invisible(res)
+}
+
+# Make (or remake) the training environment, in the folder and with the Python version of
+# pamline's pam_birdnet_setup("training") plan. The steps are done here, not by
+# pam_birdnet_setup() itself, so the download can show a percentage: uv works out the exact
+# packages and their sizes (pylock.toml), fetch_wheels.py downloads them with one progress bar
+# (and carries on after a stop), then uv installs them without going online again.
+job_train_setup <- function(cfg) {
+  info <- train_env_info()
+  if (!info$uv) {
+    return(list(status = "failed", message = "uv, the tool that builds the training environment, was not found. Update the app's runtime (pixi install), or install uv."))
+  }
+  python <- bundled_python()
+  if (is.null(python)) return(list(status = "failed", message = "The bundled Python was not found."))
+  plan <- pamline::pam_birdnet_setup("training", packages = TRAIN_PACKAGES, envdir = info$dir, dry_run = TRUE)
+  recreate <- isTRUE((job$train %||% list())$recreate)
+  model_only <- isTRUE((job$train %||% list())$model_only) && info$ready
+  wheels <- file.path(dirname(info$dir), "downloads", "birdnet-training")
+  phase <- function(p) pd_emit("setup_phase", phase = p)
+  pd_emit("stage", stage = "train_setup", label = "Setting up the training environment", run_dir = info$dir)
+
+  problem <- NULL
+  err <- if (model_only) NULL else tryCatch({
+    if (recreate || (dir.exists(info$dir) && !file.exists(plan$python))) {
+      phase("python")
+      run_uv(info$uv_path, c("venv", "--clear", "--python", plan$python_version, info$dir), "creating the environment")
+    } else if (!file.exists(plan$python)) {
+      phase("python")
+      run_uv(info$uv_path, c("venv", "--python", plan$python_version, info$dir), "creating the environment")
+    }
+    phase("resolve")
+    req <- tempfile(fileext = ".in")
+    writeLines(plan$packages, req)
+    lock <- file.path(tempdir(), "pylock.toml")
+    run_uv(info$uv_path, c("pip", "compile", req, "--python", plan$python, "--format", "pylock.toml", "-o", lock, "--quiet"),
+           "working out the packages")
+    phase("download")
+    relay <- function(line, proc) {
+      cat(line, "\n", sep = "")                     # progress lines already use the app's protocol
+      flush(stdout())
+      if (grepl('"type": "download_failed"', line, fixed = TRUE)) {
+        problem <<- tryCatch(jsonlite::fromJSON(sub("^@@PAM ", "", line))$message, error = function(e) line)
+      }
+    }
+    res <- processx::run(python, c("-u", file.path(bridge_dir, "fetch_wheels.py"), "--pylock", lock, "--dest", wheels),
+                         error_on_status = FALSE, stderr_to_stdout = TRUE, stdout_line_callback = relay, echo_cmd = FALSE)
+    if (!identical(res$status, 0L)) stop(problem %||% "The packages could not be downloaded.", call. = FALSE)
+    phase("install")
+    run_uv(info$uv_path, c("pip", "install", "--python", plan$python, "--no-index", "--find-links", wheels, plan$packages),
+           "installing the packages")
+    NULL
+  }, error = function(e) conditionMessage(e))
+  if (!is.null(err)) return(list(status = "failed", message = paste("The training environment could not be made.", err)))
+  phase("check")
+  if (!file.exists(tr_pam("pam_birdnet_train_bin")(info$dir))) {
+    return(list(status = "failed", message = "The environment was made, but birdnet-train is missing from it. Try again with \"Set up again\"."))
+  }
+  unlink(wheels, recursive = TRUE)                   # installed: the downloads are not needed any more
+  if (!analyzer_model_ready(info$dir)) {
+    phase("model")
+    err <- tryCatch({ fetch_analyzer_model(info$dir); NULL }, error = function(e) conditionMessage(e))
+    if (!is.null(err)) return(list(status = "failed", message = paste("BirdNET's base model (125 MB) could not be set up.", err)))
+  }
+  job_train_state(cfg)
+}
+
+# One trained model in detail: scores per epoch, the test evaluation per class and its files.
+emit_train_model <- function(output) {
+  run <- tryCatch(yaml::read_yaml(paste0(output, "_run.yml")), error = function(e) NULL)
+  metric <- if (identical(run$params$autotune_metric, "val_AUROC")) "val_AUROC" else "val_AUPRC"
+  metrics <- tryCatch(pamline::pam_birdnet_train_metrics(paste0(output, "_train.log"), metric), error = function(e) NULL)
+  ev <- tryCatch(tr_pam("pam_train_read_evaluation")(output), error = function(e) NULL)
+  files <- c(model = ".tflite", labels = "_Labels.txt", params = ".birdnet.train-params.csv", log = "_train.log",
+             evaluation = "_evaluation.csv", record = "_run.yml")
+  pd_emit("train_model", output = output, name = basename(output), dir = dirname(output),
+          files = lapply(files, function(s) { p <- paste0(output, s); if (file.exists(p)) p else NULL }),
+          history = tr_rows(metrics$history, 2000L), best = metrics$best,
+          n_train = metrics$n_train, n_val = metrics$n_val, n_labels = metrics$n_labels,
+          evaluated_on = metrics$evaluated_on,
+          overall = if (is.null(ev$overall)) NULL else as.list(ev$overall),
+          classes = tr_rows(ev$classes, 1000L),
+          finished = run$finished, elapsed_min = run$elapsed_min, exit_status = run$exit_status,
+          params = run$params, data_dir = run$data_dir, test_data = run$test_data, cache_mode = run$cache_mode)
+}
+
+job_train_results <- function(cfg) {
+  output <- tr_get(job$train, "output")
+  if (is.null(output)) return(list(status = "failed", message = "Choose a model."))
+  emit_train_model(output)
+  list(status = "ok")
+}
+
+# Progress from the kept trainer lines (and the line being written now).
+emit_train_progress <- function(kept, carry, n_classes) {
+  text <- paste(c(kept, carry), collapse = "\n")
+  p <- tr_pam("pam_train_progress")(text, n_classes)
+  m <- tryCatch(tr_pam("pam_train_parse_metrics")(text), error = function(e) NULL)
+  pd_emit("train_progress", phase = p$phase, epoch = p$epoch, n_epochs = p$n_epochs,
+          classes_done = p$classes_done, n_classes = p$n_classes, download_pct = p$download_pct,
+          fraction = round(p$fraction, 4), stopped_early = p$stopped_early,
+          history = tr_rows(m$history, 2000L))
+}
+
+job_train_run <- function(cfg) {
+  tr <- job$train %||% list()
+  f <- train_folders(cfg)
+  checked <- tryCatch(list(
+    name = tr_model_name(tr$name %||% "CustomClassifier"),
+    params = tr_train_params(tr$params, tr_pam("pam_train_param_spec")()),
+    overwrite = tr_flag(tr, "overwrite", FALSE),
+    use_test = tr_flag(tr, "use_test", f$has_test),
+    cache = tr_cache_args(tr)), error = function(e) e)
+  if (inherits(checked, "error")) return(list(status = "failed", message = conditionMessage(checked)))
+  loading_cache <- identical(checked$cache$mode, "load")
+  if (!loading_cache && !dir.exists(f$data_dir)) return(list(status = "failed", message = "The training folder was not found. Cut the clips in the Clips step first."))
+  if (!analyzer_model_ready(train_env_dir())) {
+    return(list(status = "failed", message = "BirdNET's base model is not in the training environment yet. Download it on the Training environment card first."))
+  }
+  # a cache holds the test clips too (when it was saved with them), so no test folder is passed with one
+  test_dir <- if (checked$use_test && f$has_test && !loading_cache) f$test_dir else NULL
+  output <- tr_train_output(f$models_dir, checked$name)
+  plan <- tryCatch(tr_pam("pam_train_plan")(if (loading_cache) NULL else f$data_dir, output, checked$params, test_data = test_dir,
+                                            cache_mode = checked$cache$mode, cache_file = checked$cache$file,
+                                            envdir = train_env_dir(), overwrite = checked$overwrite),
+                   error = function(e) e)
+  if (inherits(plan, "error")) return(list(status = "failed", message = paste(conditionMessage(plan), collapse = " ")))
+  n_classes <- if (loading_cache) NA_integer_ else length(list.dirs(f$data_dir, recursive = FALSE))
+  pd_emit("stage", stage = "train", label = "Training", run_dir = dirname(output), output = output)
+  pd_emit("log", level = "INFO", stage = "train", text = paste("birdnet-train", paste(plan$args, collapse = " ")))
+
+  t0 <- Sys.time()
+  jb <- tr_pam("pam_job_start")(plan$bin, plan$args, plan$log_file)
+  on.exit({ tr_pam("pam_job_stop")(jb); tr_pam("pam_job_close")(jb) }, add = TRUE)   # Stop or an error ends the trainer too
+  kept <- character(); carry <- ""; changed <- TRUE; last <- 0
+  take <- function(txt) {
+    if (!nzchar(txt)) return(invisible())
+    sp <- tr_split_chunk(carry, txt)
+    carry <<- sp$carry
+    new <- tr_train_keep(sp$lines)
+    for (line in new) pd_emit("log", level = if (grepl("Error|Traceback|Exception", line)) "WARN" else "INFO", stage = "train", text = line)
+    kept <<- c(kept, new)
+    changed <<- TRUE
+  }
+  while (tr_pam("pam_job_alive")(jb)) {
+    take(tr_pam("pam_job_poll")(jb, 1000L))
+    now <- as.numeric(Sys.time())
+    if (changed && now - last >= 2) {
+      emit_train_progress(kept, carry, n_classes)
+      changed <- FALSE; last <- now
+    }
+  }
+  take(tr_pam("pam_job_drain")(jb))
+  take("\n")
+  status <- tr_pam("pam_job_close")(jb)
+  emit_train_progress(kept, "", n_classes)
+  res <- tr_pam("pam_train_finish")(plan, status, difftime(Sys.time(), t0, units = "mins"), quiet = TRUE)
+  if (!is.null(res$cache)) {
+    pd_emit("train_cache", mode = plan$cache_mode, file = plan$cache_file, used = isTRUE(res$cache$used),
+            mismatch = isTRUE(res$cache$mismatch), missing = isTRUE(res$cache$missing),
+            saved = identical(plan$cache_mode, "save") && file.exists(plan$cache_file),
+            notes = I(as.character(res$cache$cache_settings)))
+  }
+  emit_train_model(output)
+  if (!identical(res$status, "ok")) {
+    tail_lines <- if (file.exists(plan$log_file)) utils::tail(tr_train_keep(readLines(plan$log_file, warn = FALSE)), 4L) else character()
+    return(list(status = "failed", output = output,
+                message = paste(c(sprintf("Training stopped with exit status %s. The full log is %s.", status, plan$log_file), tail_lines), collapse = "\n")))
+  }
+  list(status = "ok", output = output, minutes = round(as.numeric(res$elapsed, units = "mins"), 2))
 }
 
 # Turn pamline's log messages into events while `expr` runs.
@@ -2286,6 +2589,10 @@ result <- tryCatch(
          label_rename = job_label_rename(cfg),
          label_clips_plan = job_label_clips(cfg, dry_run = TRUE),
          label_clips_run = job_label_clips(cfg, dry_run = FALSE),
+         train_state = job_train_state(cfg),
+         train_setup = job_train_setup(cfg),
+         train_run = job_train_run(cfg),
+         train_results = job_train_results(cfg),
          list(status = "failed", message = paste("unknown job:", job$job))),
   error = function(e) list(status = "failed", message = conditionMessage(e)))
 
