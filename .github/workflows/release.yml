@@ -128,12 +128,13 @@ jobs:
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v__VERSION__' }}
           releaseName: "pamline __VERSION__"
           releaseBody: |
-            pamline Desktop 1.1.0, for pamline 1.1.0: a species list for your
-            study area from BirdNET's Geomodel V4.0 (or the older v2.4 model),
-            a Recall step that estimates how many calls BirdNET misses, sort
-            and filter menus in every table, and a species chooser in the
-            Validate step. The analysis engine is rebuilt, so the first start
-            sets it up again.
+            pamline Desktop 1.2.0, for pamline 1.2.0: Workflow C trains your
+            own BirdNET classifier. Label sounds on spectrograms (or import
+            Raven, Audacity and CSV tables), cut them into clips per label,
+            and train with BirdNET-Analyzer 3.0, with live scores, run
+            comparison and per-species test scores. The training environment
+            (about 1 GB) is downloaded only when you first train. The analysis
+            engine is rebuilt, so the first start sets it up again.
             Install, then start pamline. The first start sets up the analysis
             engine once (1-5 minutes, no internet needed).
             Please cite pamline (and BirdNET) when you use it: see "Citing"
