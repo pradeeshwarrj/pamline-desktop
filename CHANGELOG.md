@@ -11,6 +11,7 @@ All notable changes to pamline Desktop. Versions follow the numbers in
 - **BirdNET v2.4 download checked by SHA-256**, not only by size, like the BirdNET 3.0 and location models already were.
 - **The bundled pamline is checked against the commit its release tag pointed to** when the engine is built, so a moved tag stops the build instead of changing what ships (`PAMLINE_COMMIT` in `runtime/scripts/install_r_extras.R`).
 - **The release build checks the unpacker it ships** (`pixi-unpack`) against the SHA-256 GitHub recorded for the release asset.
+- **Dependency updates for published advisories.** Rust: `serde_json` 1.0.157, `url` 2.5.9, `cookie` 0.18.4, and the yanked `serde`, `pin-project-lite` and `async-executor` versions replaced. Interface build tools: `vite` 8.4.4 (dev-server advisory), `@sveltejs/kit` 2.70.4 and `@sveltejs/adapter-static` 3.0.11. The SvelteKit advisories still listed by `pnpm audit` concern server features (remote functions, form actions, adapter-node) that a static app does not use; they are fixed only in SvelteKit 3, which needs a separate migration.
 - **First-launch cleanup removes only old runtimes**: a folder named `rt-...` next to the runtime is removed only when it holds an unpacked runtime (`env` or `ready.json`), and never through a link.
 
 ## 1.3.0
