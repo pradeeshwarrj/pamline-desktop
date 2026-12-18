@@ -151,8 +151,7 @@
     padding: var(--space-7) var(--space-4);
     background: var(--sidebar);
     border-right: 1px solid var(--line);
-    overflow-y: auto;
-    scrollbar-gutter: stable;   /* the steps of workflow A need a scrollbar on short windows; keep its space so switching workflows does not resize the sidebar */
+    overflow: hidden;           /* the step list scrolls by itself, so the foot (theme, version, How to cite) stays in view */
   }
   .brand { display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-2); }
   .names { display: flex; flex-direction: column; }
@@ -160,7 +159,11 @@
   .project { font-size: var(--text-xs); color: var(--muted); }
 
   .wfname { margin: calc(var(--space-2) * -1) 0 0 var(--space-1); font-size: var(--text-sm); color: var(--muted); }
-  .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+  .steps {
+    list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px;
+    flex: 1 1 auto; min-height: 0; overflow-y: auto;
+    scrollbar-gutter: stable;   /* short windows scroll the steps; keep the space so switching workflows does not resize the sidebar */
+  }
   .step {
     display: flex;
     align-items: center;
@@ -188,7 +191,7 @@
   .note { font-size: var(--text-xs); color: var(--muted); }
   .step.active .note { color: var(--accent-ink); }
 
-  .foot { margin-top: auto; display: flex; flex-direction: column; gap: var(--space-3); padding: 0 var(--space-2); }
+  .foot { margin-top: auto; flex: 0 0 auto; display: flex; flex-direction: column; gap: var(--space-3); padding: 0 var(--space-2); }
   .version { font-size: var(--text-xs); color: var(--muted); }
   .cite { margin: 0; font-size: var(--text-xs); line-height: 1.4; color: var(--muted); user-select: text; overflow-wrap: anywhere; }
   .cite b { font-weight: var(--weight-semibold); }

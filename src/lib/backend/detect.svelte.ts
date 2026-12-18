@@ -13,6 +13,7 @@ export const detectJob = detect.state;
 export const stopDetect = detect.stop;
 export const minutesLeft = detect.minutesLeft;
 export const minutesElapsed = detect.minutesElapsed;
+export const audioProgress = detect.audioProgress;
 
 export function startDetect(project: string, settings: { workers: number; sampleN: number | null }) {
   // Small batches so progress (and the resume point) update often.

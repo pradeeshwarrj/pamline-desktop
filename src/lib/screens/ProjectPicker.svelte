@@ -11,6 +11,7 @@
   import { pickFolder, pickFile, pickSavePath, showFolder } from '$lib/backend/tauri';
   import { project, openProject, openConfigFile, createProject, createExample, refreshProject } from '$lib/backend/project.svelte';
   import { t } from '$lib/i18n';
+  import { workflow } from '$lib/workflow/workflow.svelte';
   import { onMount } from 'svelte';
 
   let folder = $state(project.folder);
@@ -100,10 +101,13 @@
       {:else}
         <Badge palette="peach">{t('project.audioMissing', { folder: f.audio_folder })}</Badge>
       {/if}
+      <!-- Workflow C (training) has no Scan or Detect step and makes its own classifier, so these two do not apply -->
+      {#if workflow.current !== 'C'}
       {#if f.scanned && f.scan_stale}<Badge palette="peach">{t('project.scanStale')}</Badge>
       {:else}<Badge palette={f.scanned ? 'mint' : undefined}>{f.scanned ? t('project.scanned') : t('project.notScanned')}</Badge>{/if}
       {#if f.model_found}<Badge palette="mint">{t('project.modelOk')}</Badge>
       {:else}<Badge palette="peach">{t('project.modelMissing', { file: f.model_file ?? '' })}</Badge>{/if}
+      {/if}
     </div>
     <div class="file">
       <span class="muted">{t('project.settingsFile')}</span>

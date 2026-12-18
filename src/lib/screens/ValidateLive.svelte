@@ -137,6 +137,11 @@
     }
   }
 
+  // Width of the picture column, set with the corner handle of the spectrogram (remembered between sessions).
+  const WIDTH_KEY = 'pamline-validate-main-width';
+  let mainEl = $state<HTMLDivElement | null>(null);
+  let mainW = $state<number | null>((() => { try { const v = Number(localStorage.getItem(WIDTH_KEY)); return v >= 360 ? v : null; } catch { return null; } })());
+
   function onKey(e: KeyboardEvent) {
     const tag = (e.target as HTMLElement).tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || !current || showDraw) return;
@@ -254,14 +259,15 @@
     {/if}
 
     <div class="layout">
-      <div class="main">
+      <div class="main" bind:this={mainEl} style={mainW ? `flex: 0 0 ${mainW}px; max-width: 100%` : ''}>
         <Card>
           <audio bind:this={audio} src={clipUrl(current)} preload="auto"
             onplay={() => (playing = true)} onpause={() => (playing = false)} onended={() => (playing = false)}
             ontimeupdate={onTime}></audio>
           <ClipSpectrogram audioSrc={clipUrl(current)} pictureSrc={specUrl(current)} {audio}
             eventStart={current.event_offset_s} eventEnd={current.event_end_offset_s}
-            maxHz={info?.spec_max_hz ?? 12000} label={t('validate.spectrogramLabel')} />
+            maxHz={info?.spec_max_hz ?? 12000} label={t('validate.spectrogramLabel')}
+            column={mainEl} bind:columnWidth={mainW} widthKey={WIDTH_KEY} />
           <div class="player">
             <button type="button" class="play" aria-label={playing ? t('validate.pause') : t('validate.play')} onclick={playWhole}>
               <Icon name={playing ? 'pause' : 'play'} size={14} />
@@ -390,7 +396,7 @@
   .done .muted { color: inherit; opacity: 0.85; }
 
   .layout { display: flex; flex-wrap: wrap; gap: var(--space-5); align-items: flex-start; }
-  .main { flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-4); }
+  .main { position: relative; flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-4); }
   aside { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-4); }
 
   .player { display: flex; align-items: center; gap: var(--space-4); }

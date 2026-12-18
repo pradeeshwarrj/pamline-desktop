@@ -30,6 +30,8 @@ export interface ExportInfo {
   people: Record<string, string | null>[];
   dirs: Record<ExportFormat, string>;
   existing: Record<ExportFormat, ExportFile[]>;
+  /** the table of calibrated probabilities (Calibrate step), when it has been written */
+  calibrated?: { exists: boolean; file: string; updated: string | null; size_kb: number | null };
 }
 
 export interface ExportResult {
@@ -42,6 +44,8 @@ export interface ExportResult {
   problems?: string[];
   zip?: string | null;
   zip_error?: string | null;
+  /** the calibrated probabilities, copied next to the export when asked for */
+  probabilities_file?: string | null;
   updated: string;
 }
 

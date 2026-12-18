@@ -1,4 +1,4 @@
-# Builds the pamline installers for Windows, macOS (Apple Silicon + Intel)
+# Builds the pamline installers for Windows, macOS (Apple Silicon)
 # and Linux, and attaches them to a DRAFT GitHub release (nothing is public
 # until you press "Publish" on the release page).
 #
@@ -31,8 +31,6 @@ jobs:
               unpack: pixi-unpack-x86_64-pc-windows-msvc.exe, bundles: nsis }
           - { name: macOS (Apple Silicon), os: macos-15, platform: osx-arm64,
               unpack: pixi-unpack-aarch64-apple-darwin, bundles: "app,dmg" }
-          - { name: macOS (Intel), os: macos-15-intel, platform: osx-64,
-              unpack: pixi-unpack-x86_64-apple-darwin, bundles: "app,dmg" }
           - { name: Linux, os: ubuntu-22.04, platform: linux-64,
               unpack: pixi-unpack-x86_64-unknown-linux-musl, bundles: "appimage,deb" }
     defaults:
@@ -128,13 +126,14 @@ jobs:
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v__VERSION__' }}
           releaseName: "pamline __VERSION__"
           releaseBody: |
-            pamline Desktop 1.2.0, for pamline 1.2.0: Workflow C trains your
-            own BirdNET classifier. Label sounds on spectrograms (or import
-            Raven, Audacity and CSV tables), cut them into clips per label,
-            and train with BirdNET-Analyzer 3.0, with live scores, run
-            comparison and per-species test scores. The training environment
-            (about 1 GB) is downloaded only when you first train. The analysis
-            engine is rebuilt, so the first start sets it up again.
+            pamline Desktop 1.3.0, for pamline 1.3.0: detection runs on BirdNET
+            1.7 with the LiteRT interpreter (no TensorFlow in the analysis
+            engine), and the official BirdNET 3.0 model can be chosen next to
+            BirdNET v2.4 and your own classifier. BirdNET 3.0 is a different
+            model: its species lists and scores differ from v2.4, so thresholds
+            and calibration have to be redone when you switch. Intel Macs are no
+            longer supported. The analysis engine is rebuilt, so the first start
+            sets it up again.
             Install, then start pamline. The first start sets up the analysis
             engine once (1-5 minutes, no internet needed).
             Please cite pamline (and BirdNET) when you use it: see "Citing"

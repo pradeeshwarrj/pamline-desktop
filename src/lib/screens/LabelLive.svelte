@@ -33,30 +33,44 @@
   const MIN_H = 160;
   const maxH = () => Math.max(MIN_H, (typeof window === 'undefined' ? 1200 : window.innerHeight) - 160);
   let plotH = $state((() => { try { const v = Number(localStorage.getItem(HEIGHT_KEY)); return v >= MIN_H ? v : DEFAULT_H; } catch { return DEFAULT_H; } })());
-  let sizing: { y: number; h: number } | null = null;
+  // Width of the spectrogram: the corner handle also makes it narrower (it is as wide as the card by default).
+  const WIDTH_KEY = 'pamline-label-plot-width';
+  const MIN_W = 360;
+  let sizerEl = $state<HTMLDivElement | null>(null);
+  let plotWpx = $state<number | null>((() => { try { const v = Number(localStorage.getItem(WIDTH_KEY)); return v >= MIN_W ? v : null; } catch { return null; } })());
+  const maxW = () => Math.max(MIN_W, sizerEl?.parentElement?.clientWidth ?? 1400);
+  let sizing: { x: number; y: number; h: number; w: number } | null = null;
+  const saveHeight = () => { try { localStorage.setItem(HEIGHT_KEY, String(plotH)); } catch { /* not remembered */ } };
+  const saveWidth = () => { try { if (plotWpx) localStorage.setItem(WIDTH_KEY, String(plotWpx)); else localStorage.removeItem(WIDTH_KEY); } catch { /* not remembered */ } };
   function gripDown(e: PointerEvent) {
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    sizing = { y: e.clientY, h: plotH };
+    sizing = { x: e.clientX, y: e.clientY, h: plotH, w: sizerEl?.getBoundingClientRect().width ?? 0 };
   }
   function gripMove(e: PointerEvent) {
-    if (sizing) plotH = Math.round(Math.min(Math.max(sizing.h + e.clientY - sizing.y, MIN_H), maxH()));
+    if (!sizing) return;
+    plotH = Math.round(Math.min(Math.max(sizing.h + e.clientY - sizing.y, MIN_H), maxH()));
+    plotWpx = Math.round(Math.min(Math.max(sizing.w + e.clientX - sizing.x, MIN_W), maxW()));
   }
   function gripUp() {
     if (!sizing) return;
     sizing = null;
-    try { localStorage.setItem(HEIGHT_KEY, String(plotH)); } catch { /* not remembered */ }
+    saveHeight();
+    saveWidth();
   }
   function gripReset() {
     plotH = DEFAULT_H;
+    plotWpx = null;
     try { localStorage.removeItem(HEIGHT_KEY); } catch { /* not remembered */ }
+    saveWidth();
   }
   function gripKey(e: KeyboardEvent) {
-    const d = e.key === 'ArrowUp' ? -20 : e.key === 'ArrowDown' ? 20 : 0;
-    if (!d) return;
+    const dh = e.key === 'ArrowUp' ? -20 : e.key === 'ArrowDown' ? 20 : 0;
+    const dw = e.key === 'ArrowLeft' ? -40 : e.key === 'ArrowRight' ? 40 : 0;
+    if (!dh && !dw) return;
     e.preventDefault();
     e.stopPropagation();
-    plotH = Math.min(Math.max(plotH + d, MIN_H), maxH());
-    try { localStorage.setItem(HEIGHT_KEY, String(plotH)); } catch { /* not remembered */ }
+    if (dh) { plotH = Math.min(Math.max(plotH + dh, MIN_H), maxH()); saveHeight(); }
+    if (dw) { plotWpx = Math.min(Math.max((plotWpx ?? sizerEl?.getBoundingClientRect().width ?? MIN_W) + dw, MIN_W), maxW()); saveWidth(); }
   }
   const WINDOWS = [5, 10, 15, 30, 60, 120, 300];
   const TOPS = [4000, 6000, 8000, 10000, 12000, 16000, 24000, 48000];
@@ -816,6 +830,7 @@
         </div>
       {/if}
 
+      <div class="sizer" bind:this={sizerEl} style={plotWpx ? `width: ${plotWpx}px; max-width: 100%` : ''}>
       <div class="plotwrap">
         <div class="yaxis" style="height:{plotH}px">
           {#each freqTicks as f (f)}<span style="top:{yPct(f)}%">{Math.round(f / 10) / 100}</span>{/each}
@@ -871,7 +886,7 @@
       </div>
       <button
         type="button"
-        class="grip"
+        class="corner"
         aria-label={t('training.label.resize')}
         title={t('training.label.resizeHint')}
         onpointerdown={gripDown}
@@ -880,7 +895,8 @@
         onpointercancel={gripUp}
         ondblclick={gripReset}
         onkeydown={gripKey}
-      ><span></span></button>
+      ><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M11 3L3 11M11 7L7 11" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" /></svg></button>
+      </div>
       {#if label.saveError}<p class="problem">{t('training.label.saveFailed', { error: label.saveError })}</p>{/if}
     {/if}
   </Card>
@@ -1045,9 +1061,10 @@
   .track.h .thumb { top: 0; bottom: 0; }
   .track.v .thumb { left: 0; right: 0; }
   .track:hover .thumb { opacity: 0.85; }
-  .grip { display: grid; width: 100%; border: 0; background: transparent; padding: 0; height: 12px; margin-top: var(--space-1); display: grid; place-items: center; cursor: ns-resize; border-radius: 6px; touch-action: none; }
-  .grip span { width: 48px; height: 4px; border-radius: 2px; background: var(--line); }
-  .grip:hover span, .grip:focus-visible span { background: var(--accent-ink); }
+  .sizer { position: relative; padding-bottom: 18px; }
+  .corner { position: absolute; right: 0; bottom: 0; width: 18px; height: 18px; padding: 0; border: 0; background: transparent; color: var(--muted);
+    display: grid; place-items: center; cursor: nwse-resize; border-radius: 6px; touch-action: none; }
+  .corner:hover, .corner:focus-visible { color: var(--accent-ink); }
   .xaxis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
 
   .box { position: absolute; border: 1.5px solid var(--accent-ink); border-radius: 2px; pointer-events: none; box-sizing: border-box; }

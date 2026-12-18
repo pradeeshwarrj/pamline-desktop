@@ -39,7 +39,7 @@ struct RunningJob {
 fn is_long(job: &str) -> bool {
     matches!(
         job,
-        "detect" | "filter" | "standardize" | "soundscape" | "std_plan" | "scan" | "process" | "validation_draw" | "recall_draw" | "report" | "model_download" | "location_download" | "label_clips_run" | "train_setup" | "train_run"
+        "detect" | "filter" | "standardize" | "soundscape" | "std_plan" | "scan" | "process" | "validation_draw" | "recall_draw" | "report" | "model_download" | "location_download" | "label_clips_run" | "train_setup" | "train_run" | "benchmark"
     )
 }
 
@@ -305,10 +305,10 @@ mod tests {
 
     #[test]
     fn only_long_jobs_count() {
-        for j in ["detect", "filter", "standardize", "scan", "report", "model_download", "location_download", "recall_draw", "label_clips_run", "train_setup", "train_run"] {
+        for j in ["detect", "filter", "standardize", "scan", "report", "model_download", "location_download", "recall_draw", "label_clips_run", "train_setup", "train_run", "benchmark"] {
             assert!(is_long(j), "{j} should count as long");
         }
-        for j in ["inspect", "config_save", "model_info", "project_create", "diagnostics", "label_state", "label_import", "label_clips_plan", "train_state", "train_results"] {
+        for j in ["inspect", "config_save", "model_info", "project_create", "diagnostics", "label_state", "label_import", "label_clips_plan", "train_state", "train_results", "birdnet_workers"] {
             assert!(!is_long(j), "{j} should not count as long");
         }
     }

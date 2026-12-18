@@ -148,4 +148,23 @@ ok(identical(tr_species_file_labels(sp_txt), c("Eumyias albicaudatus_Nilgiri Fly
                                                "Ocyceros griseus_Malabar Grey Hornbill", "Frog sp.")),
    "labels files, tab-separated lists (with or without ids) and plain names are read")
 ok(length(tr_species_file_labels(file.path(tempdir(), "missing.csv"))) == 0L, "a missing species list gives no names")
+# repeated training
+ok(tr_repeat_count(NULL) == 1L && tr_repeat_count(5) == 5L && tr_repeat_count("3") == 3L && tr_repeat_count(10) == 10L, "repeat: 1 by default, whole numbers up to 10")
+fails(tr_repeat_count(0), "repeat: 0 is refused")
+fails(tr_repeat_count(11), "repeat: more than 10 is refused")
+fails(tr_repeat_count("many"), "repeat: a word is refused")
+ok(identical(tr_repeat_names("Check", 1L), "Check") && identical(tr_repeat_names("Check", 3L), c("Check_run01", "Check_run02", "Check_run03")),
+   "repeat: one run keeps the name, several are <name>_run01 ... as pamline names them")
+fails(tr_repeat_names(strrep("a", 62), 2L), "repeat: a name too long for _run01 is refused")
+rec <- list(best = list(auprc = 0.9, auroc = 0.95, loss = 0.2, epoch = 12), elapsed_min = 3.5)
+row <- tr_repeat_row(2, "/m/Check_run02/Check_run02", "ok", rec)
+ok(row$run == 2L && row$name == "Check_run02" && row$auprc == 0.9 && row$best_epoch == 12 && row$elapsed_min == 3.5, "repeat: a row holds the run's best scores")
+ok(is.na(tr_repeat_row(1, "/m/x/x", "error", NULL)$auprc), "repeat: a run without a record has no scores")
+rows <- list(tr_repeat_row(1, "/m/a", "ok", list(best = list(auprc = 0.8, auroc = 0.9, loss = 0.4, epoch = 5))),
+             tr_repeat_row(2, "/m/b", "ok", list(best = list(auprc = 1.0, auroc = 0.95, loss = 0.2, epoch = 9))),
+             tr_repeat_row(3, "/m/c", "error", NULL))
+sm <- tr_repeat_summary(rows)
+ok(length(sm) == 3L && sm[[1]]$metric == "auprc" && sm[[1]]$n == 2L && abs(sm[[1]]$mean - 0.9) < 1e-9 && sm[[1]]$min == 0.8 && sm[[1]]$max == 1.0 &&
+     abs(sm[[1]]$sd - stats::sd(c(0.8, 1.0))) < 1e-9, "repeat: the summary covers only the runs that finished")
+ok(is.na(tr_repeat_summary(rows[3])[[1]]$mean) && tr_repeat_summary(rows[3])[[1]]$n == 0L && is.na(tr_repeat_summary(rows[1])[[1]]$sd), "repeat: no finished run gives no mean; one run gives no spread")
 cat("all training helper tests passed\n")

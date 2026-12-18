@@ -54,7 +54,7 @@ d <- file.path(tempdir(), "loc_meta")
 rows <- data.frame(scientific_name = c("Gracula religiosa", "Psittacula columboides"),
                    common_name = c("Common Hill Myna", "Malabar Parakeet"),
                    probability = c(0.5, 0.25), n_points = c(2L, 1L), extra = 1:2, stringsAsFactors = FALSE)
-csv <- loc_write_list(rows, list(mode = "sites", months = I(3:5), threshold = 0.03, model = "BirdNET geo model v2.4"), d)
+csv <- loc_write_list(rows, list(mode = "sites", months = I(3:5), threshold = 0.03, model = "BirdNET+ Geomodel V4.0"), d)
 back <- utils::read.csv(csv, stringsAsFactors = FALSE, fileEncoding = "UTF-8")
 ok(identical(names(back), c("scientific_name", "common_name", "probability", "n_points")) && nrow(back) == 2L, "the list is written with the four columns only")
 ok(identical(back$scientific_name, rows$scientific_name), "the names are kept")

@@ -5,6 +5,7 @@
  * keeps a running job's progress. Stop ends R and everything it started;
  * pamline's checkpoints let the next start continue where it stopped.
  */
+import { audioEta } from '../etaLogic';
 import { onJobEvent, startJob, stopJob, type JobEvent, type JobSpec } from './tauri';
 
 export type JobStatus =
@@ -44,6 +45,8 @@ export interface LongJobState {
   log: LogLine[];
   prepDone: number;       // files read while preparing (Standardize reads headers first)
   prepTotal: number;
+  audioTotalS: number | null; // seconds of audio to read in this run (Detect), when the bridge could say
+  audioDoneS: number;         // seconds of audio finished so far
 }
 
 const MAX_ROWS = 300;
@@ -54,7 +57,7 @@ export const isActive = (s: JobStatus) =>
   s === 'starting' || s === 'scanning' || s === 'running' || s === 'stopping';
 
 /** Stages after which the job counts as "running" (anything but scanning first). */
-const MAIN_STAGES = new Set(['detect', 'filter', 'standardize', 'soundscape', 'train', 'train_setup']);
+const MAIN_STAGES = new Set(['detect', 'filter', 'standardize', 'soundscape', 'train', 'train_setup', 'benchmark']);
 /** Stages shown as "preparing" before the main work starts. */
 const PREP_STAGES = new Set(['scan', 'std_inspect']);
 
@@ -62,7 +65,8 @@ const PREP_STAGES = new Set(['scan', 'std_inspect']);
 export function createLongJob(onEvent?: (e: JobEvent) => void) {
   const state = $state<LongJobState>({
     id: '', status: 'idle', total: null, alreadyDone: 0, cumulative: false, done: 0, failed: 0, detections: 0,
-    batch: 0, batches: 0, runDir: '', startedAt: 0, message: '', rows: [], log: [], prepDone: 0, prepTotal: 0
+    batch: 0, batches: 0, runDir: '', startedAt: 0, message: '', rows: [], log: [], prepDone: 0, prepTotal: 0,
+    audioTotalS: null, audioDoneS: 0
   });
 
   let listening = false;
@@ -97,6 +101,9 @@ export function createLongJob(onEvent?: (e: JobEvent) => void) {
         state.prepDone = Number(e.done);
         state.prepTotal = Number(e.total);
         break;
+      case 'audio':
+        state.audioTotalS = Number(e.total_s);
+        break;
       case 'total':
         state.total = Number(e.n);
         break;
@@ -106,6 +113,7 @@ export function createLongJob(onEvent?: (e: JobEvent) => void) {
         state.detections = Number(e.detections ?? 0);
         state.batch = Number(e.batch);
         state.batches = Number(e.batches);
+        if (e.audio_s !== undefined) state.audioDoneS = Number(e.audio_s);
         const rows = (Array.isArray(e.rows) ? e.rows : []) as Omit<FileRow, 'time'>[];
         const t = now();
         state.rows.unshift(...rows.map((r) => ({ ...r, time: t })).reverse());
@@ -139,7 +147,8 @@ export function createLongJob(onEvent?: (e: JobEvent) => void) {
     listenOnce();
     Object.assign(state, {
       status: 'starting', total: null, alreadyDone: 0, cumulative: false, done: 0, failed: 0, detections: 0,
-      batch: 0, batches: 0, runDir: '', startedAt: 0, message: '', rows: [], log: [], prepDone: 0, prepTotal: 0
+      batch: 0, batches: 0, runDir: '', startedAt: 0, message: '', rows: [], log: [], prepDone: 0, prepTotal: 0,
+      audioTotalS: null, audioDoneS: 0
     });
     try {
       state.id = await startJob(spec);
@@ -168,9 +177,14 @@ export function createLongJob(onEvent?: (e: JobEvent) => void) {
     return Math.max(0, Math.round(((state.total - before - finished) * perFile) / 60000));
   }
 
+  /** "x of y h audio" and the ETA from the audio read so far, or null when the run has no audio total. */
+  function audioProgress() {
+    return audioEta(state.audioTotalS, state.audioDoneS, state.startedAt ? Date.now() - state.startedAt : 0);
+  }
+
   function minutesElapsed(): number {
     return state.startedAt ? Math.round((Date.now() - state.startedAt) / 60000) : 0;
   }
 
-  return { state, start, stop, minutesLeft, minutesElapsed };
+  return { state, start, stop, minutesLeft, minutesElapsed, audioProgress };
 }

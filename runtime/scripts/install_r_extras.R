@@ -43,9 +43,9 @@ still <- wanted[!vapply(wanted, requireNamespace, logical(1), quietly = TRUE)]
 if (length(still)) stop("Could not install: ", paste(still, collapse = ", "))
 
 # pamline itself, from GitHub (pure R, so no compiler is needed).
-# Pinned to the 1.2.0 release (tag v1.2.0) so every build gets exactly the same pamline.
-# To use a newer pamline, change this line to its release tag (for example "@v1.3.0").
-PAMLINE_VERSION <- "pradeeshwarrj/pamline@v1.2.0"  # 1.2.0
+# Pinned to the 1.3.1 release (tag v1.3.1) so every build gets exactly the same pamline.
+# To use a newer pamline, change this line to its release tag (for example "@v1.4.0").
+PAMLINE_VERSION <- "pradeeshwarrj/pamline@v1.3.1"  # 1.3.1
 ref <- Sys.getenv("PAMLINE_REF", PAMLINE_VERSION)
 cat("pamline from GitHub:", ref, "\n")
 # Download the plain source archive ("owner/repo@version" -> .tar.gz) instead of

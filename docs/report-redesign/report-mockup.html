@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pamline report · mock-up</title>
+<style>
+:root{
+  --font:'Inter Variable',Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --bg:#eef1f6;--surface:#fff;--soft:#e6eaf1;--ink:#1c2230;--muted:#586172;--line:#d8dde7;
+  --sky-t:#dceafb;--sky:#24527f;--mint-t:#d5f1e3;--mint:#1a6040;--aqua-t:#d3eef1;--aqua:#1a5861;
+  --lav-t:#e7e1fa;--lav:#4a3a92;--peach-t:#fce4d2;--peach:#80441b;--rose-t:#f9dce3;--rose:#872c45;
+  --butter-t:#f5ecc6;--butter:#655311;--sage-t:#e1edd4;--sage:#405a26;
+  --shadow:0 1px 2px rgba(20,30,50,.06),0 4px 14px rgba(20,30,50,.05);
+}
+[data-theme=dark]{
+  --bg:#12161f;--surface:#1b212d;--soft:#252c3a;--ink:#e8ecf3;--muted:#98a2b5;--line:#2c3445;
+  --sky-t:#1f3550;--sky:#9ec5f2;--mint-t:#1d4033;--mint:#8fdcb5;--aqua-t:#1c4249;--aqua:#8ad8e2;
+  --lav-t:#33295a;--lav:#c0b2f5;--peach-t:#4d3322;--peach:#f2b88f;--rose-t:#4f2433;--rose:#f1a6bb;
+  --butter-t:#463d17;--butter:#e8d98a;--sage-t:#2c3c1d;--sage:#b8d696;
+  --shadow:0 1px 2px rgba(0,0,0,.4);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 var(--font)}
+.mock{background:#fff3cd;color:#5c4a00;text-align:center;padding:8px 12px;font-size:13px;border-bottom:1px solid #e8d58a}
+[data-theme=dark] .mock{background:#463d17;color:#f3e6a0;border-color:#6b5c1f}
+.layout{display:grid;grid-template-columns:230px minmax(0,1fr);max-width:1320px;margin:0 auto;gap:28px;padding:24px}
+nav{position:sticky;top:16px;align-self:start;max-height:calc(100vh - 32px);overflow:auto}
+nav .brand{font-weight:700;font-size:16px;margin-bottom:2px}
+nav .sub{color:var(--muted);font-size:12px;margin-bottom:16px}
+nav a{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:10px;color:var(--ink);text-decoration:none;font-size:13.5px}
+nav a:hover{background:var(--soft)}
+nav a.on{background:var(--sky-t);color:var(--sky);font-weight:600}
+nav a i{width:8px;height:8px;border-radius:50%;background:currentColor;opacity:.55;flex:none}
+nav .tools{margin-top:16px;display:flex;gap:8px}
+nav button{font:inherit;font-size:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:8px;padding:6px 10px;cursor:pointer}
+main{min-width:0}
+header.cover{background:linear-gradient(135deg,var(--sky-t),var(--lav-t) 55%,var(--mint-t));border-radius:20px;padding:34px 36px;box-shadow:var(--shadow);margin-bottom:22px}
+header.cover .kicker{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--sky);font-weight:600}
+header.cover h1{margin:6px 0 4px;font-size:32px;line-height:1.15;letter-spacing:-.01em}
+header.cover p{margin:0;color:var(--muted);max-width:70ch}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.chip{background:rgba(255,255,255,.7);border:1px solid rgba(0,0,0,.06);border-radius:999px;padding:4px 12px;font-size:12.5px}
+[data-theme=dark] .chip{background:rgba(0,0,0,.25);border-color:rgba(255,255,255,.08)}
+section{background:var(--surface);border-radius:18px;padding:26px 28px;box-shadow:var(--shadow);margin-bottom:22px}
+section>h2{margin:0 0 4px;font-size:21px;display:flex;align-items:center;gap:10px}
+section>h2 .n{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:9px;background:var(--sky-t);color:var(--sky);font-size:14px}
+section>.lead{color:var(--muted);margin:0 0 18px;max-width:80ch}
+h3{font-size:15px;margin:22px 0 8px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.tile{border-radius:14px;padding:16px 16px 14px}
+.tile b{display:block;font-size:28px;line-height:1.1;letter-spacing:-.02em}
+.tile span{font-size:12.5px;opacity:.85}
+.tile small{display:block;margin-top:6px;font-size:11.5px;opacity:.7}
+.t-sky{background:var(--sky-t);color:var(--sky)}.t-mint{background:var(--mint-t);color:var(--mint)}
+.t-lav{background:var(--lav-t);color:var(--lav)}.t-peach{background:var(--peach-t);color:var(--peach)}
+.t-rose{background:var(--rose-t);color:var(--rose)}.t-butter{background:var(--butter-t);color:var(--butter)}
+.t-aqua{background:var(--aqua-t);color:var(--aqua)}.t-sage{background:var(--sage-t);color:var(--sage)}
+.findings{margin:18px 0 0;padding:0;list-style:none;display:grid;gap:8px}
+.findings li{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;background:var(--soft);border-radius:12px}
+.findings li em{font-style:normal;flex:none;width:24px;height:24px;border-radius:8px;display:grid;place-items:center;font-size:13px;font-weight:700}
+.f-good em{background:var(--mint-t);color:var(--mint)}.f-note em{background:var(--butter-t);color:var(--butter)}.f-warn em{background:var(--peach-t);color:var(--peach)}.f-info em{background:var(--sky-t);color:var(--sky)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr));gap:22px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+th{font-weight:600;color:var(--muted);text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);font-size:12px;white-space:nowrap}
+td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr:last-child td{border-bottom:0}
+td.num,th.num{text-align:right}
+.sp{font-weight:600;white-space:nowrap}.sp small{display:block;font-weight:400;color:var(--muted);font-style:italic}
+.bar{height:8px;border-radius:99px;background:var(--soft);position:relative;min-width:90px}
+.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:var(--sky)}
+.badge{display:inline-block;padding:2px 10px;border-radius:99px;font-size:11.5px;font-weight:600}
+.b-good{background:var(--mint-t);color:var(--mint)}.b-warn{background:var(--peach-t);color:var(--peach)}.b-note{background:var(--butter-t);color:var(--butter)}.b-gray{background:var(--soft);color:var(--muted)}
+.ci{position:relative;height:18px;min-width:140px}
+.ci .rail{position:absolute;left:0;right:0;top:8px;height:2px;background:var(--line)}
+.ci .w{position:absolute;top:6px;height:6px;border-radius:3px;background:var(--aqua-t);border:1px solid var(--aqua)}
+.ci .d{position:absolute;top:3px;width:12px;height:12px;border-radius:50%;background:var(--aqua);margin-left:-6px;border:2px solid var(--surface)}
+.ci .tg{position:absolute;top:0;bottom:0;width:0;border-left:2px dashed var(--rose)}
+.ax{display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin-top:1px}
+.note{font-size:12.5px;color:var(--muted);margin:10px 0 0}
+.callout{display:flex;gap:12px;padding:14px 16px;border-radius:14px;background:var(--sky-t);color:var(--sky);margin:16px 0;font-size:13.5px}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--muted);margin:8px 0 0}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+svg{display:block;max-width:100%;height:auto}
+svg text{fill:var(--muted);font:11px var(--font)}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:6px 22px;font-size:13px}
+.kv dt{color:var(--muted)}.kv dd{margin:0;font-variant-numeric:tabular-nums}
+details{border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-top:10px}
+summary{cursor:pointer;font-weight:600}
+code{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:var(--soft);padding:1px 6px;border-radius:6px}
+.cite{background:var(--soft);border-radius:12px;padding:12px 14px;font-size:13px}
+footer{color:var(--muted);font-size:12px;text-align:center;padding:6px 0 30px}
+@media(max-width:1000px){.layout{grid-template-columns:1fr}nav{position:static;max-height:none}}
+@media print{
+  body{background:#fff}.mock,nav{display:none}.layout{display:block;padding:0}
+  section,header.cover{box-shadow:none;border:1px solid #ccc;break-inside:avoid-page}
+  details{display:block}details>*{display:block}
+}
+</style>
+</head>
+<body>
+<div class="mock"><b>MOCK-UP</b> · a design sketch of the redesigned report. Every number, site and species below is <b>illustrative</b> (not from a real survey); the real report would fill these in from your project.</div>
+
+<div class="layout">
+<nav aria-label="Report sections">
+  <div class="brand">pamline</div>
+  <div class="sub">Report · run01</div>
+  <a href="#summary" class="on"><i></i>Summary</a>
+  <a href="#study"><i></i>Study & effort</a>
+  <a href="#quality"><i></i>Data quality</a>
+  <a href="#species"><i></i>Species</a>
+  <a href="#activity"><i></i>Activity</a>
+  <a href="#richness"><i></i>Richness & diversity</a>
+  <a href="#validation"><i></i>Validation</a>
+  <a href="#calibration"><i></i>Calibration</a>
+  <a href="#occupancy"><i></i>Occupancy</a>
+  <a href="#methods"><i></i>Methods & reproducibility</a>
+  <div class="tools"><button id="theme">Dark mode</button><button onclick="window.print()">Print / PDF</button></div>
+</nav>
+
+<main>
+<header class="cover">
+  <div class="kicker">Passive acoustic monitoring report</div>
+  <h1>Western Ghats bird survey, pre-monsoon 2026</h1>
+  <p>Detections of birds in 1,248 hours of audio from 12 recorders, found with BirdNET and checked by a person. Written for the project team; every table and figure can be traced back to the settings in the last section.</p>
+  <div class="chips"><span class="chip">Run <b>run01</b></span><span class="chip">BirdNET 2.4 · LiteRT</span><span class="chip">5 Apr – 21 May 2026</span><span class="chip">Reviewed by R. J. Pradeeshwar</span><span class="chip">Generated 18 Dec 2026</span></div>
+</header>
+
+<section id="summary">
+  <h2><span class="n">1</span>Summary</h2>
+  <p class="lead">What the survey found, in numbers and in words.</p>
+  <div class="tiles">
+    <div class="tile t-sky"><b>1,248 h</b><span>of audio analysed</span><small>12 sites · 47 days</small></div>
+    <div class="tile t-mint"><b>63</b><span>species detected</span><small>Chao2 estimate 71 ± 6</small></div>
+    <div class="tile t-lav"><b>18,420</b><span>events kept</span><small>from 31,907 raw detections</small></div>
+    <div class="tile t-rose"><b>91%</b><span>mean precision</span><small>of 1,126 reviewed clips</small></div>
+    <div class="tile t-peach"><b>9 / 14</b><span>species reach 90%</span><small>on their own calibration</small></div>
+    <div class="tile t-butter"><b>0.74</b><span>mean occupancy</span><small>Malabar Parakeet, 12 sites</small></div>
+  </div>
+  <ul class="findings">
+    <li class="f-good"><em>✓</em><div><b>Good coverage.</b> All 12 recorders ran for at least 40 of 47 days; 96% of planned recording hours exist.</div></li>
+    <li class="f-info"><em>i</em><div><b>The community is dominated by a few calls.</b> Malabar Parakeet, Malabar Gray Hornbill and Southern Hill Myna make up 54% of events. Hill number q1 is 18.7 effective species.</div></li>
+    <li class="f-warn"><em>!</em><div><b>Five species need care.</b> Their precision is below 80% at the default threshold (for example Palani Laughingthrush 64%). Use their calibrated thresholds before counting them.</div></li>
+    <li class="f-note"><em>?</em><div><b>The list is probably incomplete.</b> The species curve has not levelled off: 8 more species are expected with more sites (Chao2 71).</div></li>
+  </ul>
+  <div class="note">Sentences like these are written automatically from the numbers, so they always match the tables below.</div>
+</section>
+
+<section id="study">
+  <h2><span class="n">2</span>Study design & effort</h2>
+  <p class="lead">Where and when recorders listened. Darker cells mean more hours recorded that day; empty cells are gaps.</p>
+  <div id="effort"></div>
+  <div class="legend"><span><i style="background:var(--sky-t)"></i>few hours</span><span><i style="background:var(--sky)"></i>full days</span><span><i style="background:var(--soft)"></i>no recording</span></div>
+  <h3>Sites</h3>
+  <table>
+    <thead><tr><th>Site</th><th>Habitat</th><th class="num">Elevation</th><th class="num">Days</th><th class="num">Hours</th><th>Completeness</th></tr></thead>
+    <tbody id="sites"></tbody>
+  </table>
+</section>
+
+<section id="quality">
+  <h2><span class="n">3</span>Data quality</h2>
+  <p class="lead">How many files and detections made it through each check. This is the part of a report that tells a reader whether to trust the rest.</p>
+  <div class="grid2">
+    <div>
+      <h3>Recordings</h3>
+      <table>
+        <tbody>
+          <tr><td>Files found</td><td class="num">1,251</td><td></td></tr>
+          <tr><td>Passed the quality checks</td><td class="num">1,244</td><td><span class="badge b-good">99.4%</span></td></tr>
+          <tr><td>Set aside (corrupt, too short, memo)</td><td class="num">7</td><td><span class="badge b-warn">0.6%</span></td></tr>
+          <tr><td>File names that could not be read</td><td class="num">0</td><td><span class="badge b-good">0</span></td></tr>
+          <tr><td>Gaps longer than 1 h</td><td class="num">3</td><td><span class="badge b-note">G0110, G0142</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div>
+      <h3>From raw detections to events</h3>
+      <div id="funnel"></div>
+    </div>
+  </div>
+</section>
+
+<section id="species">
+  <h2><span class="n">4</span>Species</h2>
+  <p class="lead">Every species with its detections, where it was heard and how far to trust it. Names appear as common name with the scientific name beneath.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Species</th><th>Events</th><th class="num">Sites</th><th class="num">Mean score</th><th>Precision, 95% interval (axis 50–100%)</th><th class="num">Threshold</th><th>Status</th></tr></thead>
+    <tbody id="species-rows"></tbody>
+  </table></div>
+  <div class="note">Dashed line on the interval bar = the project's target precision (90%). Species with fewer than 10 reviewed clips show “not enough review”.</div>
+</section>
+
+<section id="activity">
+  <h2><span class="n">5</span>Activity patterns</h2>
+  <p class="lead">When each species calls, corrected for how long recorders listened in each hour. Dashed lines rest on fewer than 10 detections.</p>
+  <div id="activity-chart"></div>
+  <div class="legend" id="activity-legend"></div>
+  <div class="callout"><div><b>Reading this:</b> activity is detections per recorded hour. It shows when a species calls, not how many animals there are.</div></div>
+</section>
+
+<section id="richness">
+  <h2><span class="n">6</span>Richness & diversity</h2>
+  <p class="lead">How many species each site holds, and how complete the survey is.</p>
+  <div class="grid2">
+    <div><h3>Species per site</h3><div id="rich-sites"></div></div>
+    <div><h3>Species accumulation</h3><div id="accum"></div><div class="note">Dots: observed. Dashed: Chao2 estimate (71). The survey has found about 89% of the species its sites can show.</div></div>
+  </div>
+</section>
+
+<section id="validation">
+  <h2><span class="n">7</span>Validation</h2>
+  <p class="lead">A person listened to a sample of clips. This shows how often BirdNET was right, species by species.</p>
+  <div class="tiles">
+    <div class="tile t-mint"><b>1,126</b><span>clips reviewed</span><small>3 rounds · stratified</small></div>
+    <div class="tile t-aqua"><b>91%</b><span>correct</span><small>86–93% (95% interval)</small></div>
+    <div class="tile t-rose"><b>6%</b><span>wrong species</span><small>mostly look-alike calls</small></div>
+    <div class="tile t-butter"><b>3%</b><span>unsure</span><small>left out of the scores</small></div>
+  </div>
+  <h3>Most common mix-ups</h3>
+  <table>
+    <thead><tr><th>BirdNET said</th><th>Reviewer heard</th><th class="num">Clips</th></tr></thead>
+    <tbody>
+      <tr><td class="sp">Palani Laughingthrush</td><td>Indian Blackbird</td><td class="num">17</td></tr>
+      <tr><td class="sp">Nilgiri Flycatcher</td><td>Tickell's Blue Flycatcher</td><td class="num">9</td></tr>
+      <tr><td class="sp">Malabar Whistling Thrush</td><td>nothing audible</td><td class="num">8</td></tr>
+    </tbody>
+  </table>
+  <h3>Recall check <span class="badge b-gray">annotated sample</span></h3>
+  <p class="note" style="margin-top:0">In 300 random 3-second segments annotated by hand, BirdNET at the project threshold found 78% of the calls a person marked (Malabar Parakeet 91%, Southern Hill Myna 83%, Palani Laughingthrush 41%).</p>
+</section>
+
+<section id="calibration">
+  <h2><span class="n">8</span>Calibration</h2>
+  <p class="lead">Each species gets its own score cut-off, chosen from the review, instead of one threshold for all.</p>
+  <table>
+    <thead><tr><th>Species</th><th class="num">Threshold</th><th>Method</th><th class="num">Expected precision</th><th class="num">Reviewed</th><th class="num">Mean probability</th></tr></thead>
+    <tbody id="cal-rows"></tbody>
+  </table>
+  <div class="callout"><div>A calibrated probability is the chance that a single detection with that score is correct. It is a calibrated score, not a guarantee, and it is only as good as the review behind it.</div></div>
+</section>
+
+<section id="occupancy">
+  <h2><span class="n">9</span>Occupancy</h2>
+  <p class="lead">Where each species was and was not detected, night by night. This is the input for occupancy models.</p>
+  <h3>Malabar Parakeet · detection histories</h3>
+  <div id="history"></div>
+  <div class="legend"><span><i style="background:var(--mint)"></i>detected</span><span><i style="background:var(--soft)"></i>surveyed, not detected</span><span><i style="background:transparent;border:1px dashed var(--line)"></i>not surveyed</span></div>
+  <p class="note">Naive occupancy 0.83 (10 of 12 sites). Site covariates attached: canopy, elevation. Seasons: 2 (April, May).</p>
+</section>
+
+<section id="methods">
+  <h2><span class="n">10</span>Methods & reproducibility</h2>
+  <p class="lead">Everything needed to repeat or check this analysis.</p>
+  <div class="grid2">
+    <dl class="kv">
+      <dt>Model</dt><dd>BirdNET 2.4 (global), fp32, LiteRT</dd>
+      <dt>Minimum score</dt><dd>0.50 (species thresholds from calibration where set)</dd>
+      <dt>Segment length</dt><dd>3 s, no overlap, merged within 1 s</dd>
+      <dt>Filter</dt><dd>high-pass 500 Hz</dd>
+      <dt>Workers</dt><dd>12 (half the physical cores)</dd>
+      <dt>Time zone</dt><dd>Asia/Kolkata (UTC+05:30)</dd>
+    </dl>
+    <dl class="kv">
+      <dt>pamline</dt><dd>1.3.1</dd>
+      <dt>pamline Desktop</dt><dd>1.3.0</dd>
+      <dt>R</dt><dd>4.4.2</dd>
+      <dt>Settings file</dt><dd><code>config/config.yml</code> (sha 3f9a…c1)</dd>
+      <dt>Species list</dt><dd>Geomodel V4.0, threshold 0.10 (412 species)</dd>
+      <dt>Reviewer</dt><dd>R. J. Pradeeshwar</dd>
+    </dl>
+  </div>
+  <details><summary>Limitations to keep in mind</summary>
+    <ul>
+      <li>Counts are numbers of detections, not numbers of animals.</li>
+      <li>Precision is estimated from a sample, so it has an interval; species with few reviews are less certain.</li>
+      <li>Recall was checked on 300 segments only; rare species are not covered well.</li>
+    </ul>
+  </details>
+  <details><summary>How to cite</summary>
+    <div class="cite" style="margin-top:8px">Pradeeshwar, R. J. and Babu, S. (2026). pamline Desktop (version 1.3.0) [Computer software]. https://github.com/pradeeshwarrj/pamline-desktop</div>
+  </details>
+</section>
+<footer>Created with pamline Desktop · mock-up of the redesigned report</footer>
+</main>
+</div>
+
+<script>
+const $=s=>document.querySelector(s);
+const sp=(c,s)=>`<td class="sp">${c}<small>${s}</small></td>`;
+const species=[
+ ['Malabar Parakeet','Psittacula columboides',4210,12,.78,[.93,.89,.96],.50,'good'],
+ ['Malabar Gray Hornbill','Ocyceros griseus',3120,11,.74,[.9,.85,.94],.50,'good'],
+ ['Southern Hill Myna','Gracula indica',2610,10,.71,[.88,.82,.92],.55,'good'],
+ ['White-bellied Blue Flycatcher','Cyornis pallipes',1480,9,.69,[.92,.86,.96],.50,'good'],
+ ['Malabar Whistling Thrush','Myophonus horsfieldii',1330,8,.66,[.84,.76,.9],.62,'note'],
+ ['Nilgiri Flycatcher','Eumyias albicaudatus',990,6,.64,[.79,.68,.87],.70,'note'],
+ ['Palani Laughingthrush','Montecincla fairbanki',640,5,.58,[.64,.5,.76],.85,'warn'],
+ ['Indian Blackbird','Turdus simillimus',510,7,.61,null,.50,'gray']
+];
+const status={good:['Reliable','b-good'],note:['Use threshold','b-note'],warn:['Check each','b-warn'],gray:['Not enough review','b-gray']};
+$('#species-rows').innerHTML=species.map(r=>{
+  const max=4210, ci=r[5], P=v=>Math.max(0,(v-.5)/.5)*100;
+  const cell=ci?`<div class="ci"><div class="rail"></div><div class="w" style="left:${P(ci[1])}%;width:${P(ci[2])-P(ci[1])}%"></div><div class="d" style="left:${P(ci[0])}%"></div><div class="tg" style="left:${P(.9)}%"></div></div><div class="ax"><span>50%</span><span>100%</span></div>`:'<span class="note">–</span>';
+  return `<tr>${sp(r[0],r[1])}<td><div style="display:flex;gap:10px;align-items:center"><div class="bar" style="width:84px"><i style="width:${r[2]/max*100}%"></i></div><span>${r[2].toLocaleString()}</span></div></td><td class="num">${r[3]}</td><td class="num">${r[4].toFixed(2)}</td><td>${cell}</td><td class="num">${r[6].toFixed(2)}</td><td><span class="badge ${status[r[7]][1]}">${status[r[7]][0]}</span></td></tr>`;
+}).join('');
+$('#cal-rows').innerHTML=[
+ ['Malabar Parakeet','Psittacula columboides',.50,'own model',.96,412,.93],
+ ['Southern Hill Myna','Gracula indica',.55,'own model',.94,301,.88],
+ ['Malabar Whistling Thrush','Myophonus horsfieldii',.62,'own model',.93,188,.84],
+ ['Nilgiri Flycatcher','Eumyias albicaudatus',.70,'own model',.92,96,.79],
+ ['Palani Laughingthrush','Montecincla fairbanki',.85,'own model',.91,64,.66],
+ ['Indian Blackbird','Turdus simillimus',.50,'default',null,6,null]
+].map(r=>`<tr>${sp(r[0],r[1])}<td class="num"><b>${r[2].toFixed(2)}</b></td><td><span class="badge ${r[3]==='default'?'b-gray':'b-good'}">${r[3]}</span></td><td class="num">${r[4]?Math.round(r[4]*100)+'%':'–'}</td><td class="num">${r[5]}</td><td class="num">${r[6]?r[6].toFixed(2):'–'}</td></tr>`).join('');
+
+const sites=[['G0059','Evergreen forest','1,240 m',47,310,.98],['G0110','Shola grassland','2,010 m',44,285,.93],['G0142','Coffee agroforest','880 m',41,262,.87],['G0151','Moist deciduous','640 m',47,309,.98],['G0173','Evergreen forest','1,420 m',46,302,.96]];
+$('#sites').innerHTML=sites.map(s=>`<tr><td class="sp">${s[0]}</td><td>${s[1]}</td><td class="num">${s[2]}</td><td class="num">${s[3]}</td><td class="num">${s[4]}</td><td><div class="bar" style="width:120px"><i style="width:${s[5]*100}%;background:var(--mint)"></i></div></td></tr>`).join('')+`<tr><td colspan="6" class="note">…and 7 more sites</td></tr>`;
+
+// effort heatmap
+(function(){
+  const sitesN=['G0059','G0110','G0142','G0151','G0173','G0188','G0201','G0215'], days=47, cw=15, ch=18, L=52, T=6;
+  let seed=7; const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+  let out=`<svg viewBox="0 0 ${L+days*cw+10} ${T+sitesN.length*ch+26}" role="img" aria-label="Recording effort by site and day">`;
+  sitesN.forEach((s,i)=>{out+=`<text x="${L-8}" y="${T+i*ch+13}" text-anchor="end">${s}</text>`;
+    for(let d=0;d<days;d++){let h=rnd()>.93?0:(rnd()>.8?6+rnd()*12:24);
+      const c=h===0?'var(--soft)':`color-mix(in srgb,var(--sky) ${Math.round(18+h/24*72)}%,var(--sky-t))`;
+      out+=`<rect x="${L+d*cw}" y="${T+i*ch}" width="${cw-2}" height="${ch-3}" rx="3" fill="${c}"/>`;}});
+  ['5 Apr','20 Apr','5 May','20 May'].forEach((l,k)=>out+=`<text x="${L+[0,15,30,45][k]*cw}" y="${T+sitesN.length*ch+16}">${l}</text>`);
+  $('#effort').innerHTML=out+'</svg>';
+})();
+
+// funnel
+(function(){
+  const steps=[['Raw detections',31907],['Valid score and time',31440],['Inside a deployment',30211],['At or above the threshold',22160],['Merged into events',18420]];
+  const W=520,rowH=34; let out=`<svg viewBox="0 0 ${W} ${steps.length*rowH+4}" role="img" aria-label="Detections kept at each step">`;
+  steps.forEach((s,i)=>{const w=s[1]/steps[0][1]*(W-190);
+    out+=`<text x="0" y="${i*rowH+20}">${s[0]}</text><rect x="180" y="${i*rowH+6}" width="${w}" height="20" rx="6" fill="var(--lav)" opacity="${1-i*.12}"/><text x="${186+w}" y="${i*rowH+20}" style="fill:var(--ink);font-weight:600">${s[1].toLocaleString()}</text>`;});
+  $('#funnel').innerHTML=out+'</svg><div class="note">Merging joins overlapping windows of one call into one event; it does not remove detections.</div>';
+})();
+
+// activity
+(function(){
+  const sel=[['Malabar Parakeet','var(--sky)',[7.5,2.2,.25]],['Malabar Gray Hornbill','var(--mint)',[6,2.6,.2]],['Southern Hill Myna','var(--peach)',[16.5,2.4,.22]],['Nilgiri Flycatcher','var(--lav)',[5.8,1.4,.15]]];
+  const W=760,H=240,L=40,B=26,T=10,pw=W-L-10,ph=H-T-B;
+  let out=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Activity over the day">`;
+  out+=`<rect x="${L}" y="${T}" width="${pw*5.5/24}" height="${ph}" fill="var(--soft)" opacity=".7"/><rect x="${L+pw*18.5/24}" y="${T}" width="${pw*5.5/24}" height="${ph}" fill="var(--soft)" opacity=".7"/>`;
+  for(let h=0;h<=24;h+=3){const x=L+pw*h/24;out+=`<text x="${x}" y="${H-8}" text-anchor="middle">${String(h).padStart(2,'0')}:00</text><line x1="${x}" x2="${x}" y1="${T}" y2="${T+ph}" stroke="var(--line)" stroke-width=".6"/>`;}
+  out+=`<text x="${L+6}" y="${T+14}">night</text><text x="${L+pw*18.5/24+6}" y="${T+14}">night</text>`;
+  sel.forEach((s,k)=>{let d='';for(let i=0;i<=96;i++){const h=i/4;const g=(m,sd)=>Math.exp(-.5*((h-m)/sd)**2);
+      const v=g(s[2][0],s[2][1])+.35*g(s[2][0]+9,s[2][1]*1.4);const y=T+ph-v*ph*.9*(1-k*.08);d+=(i?'L':'M')+(L+pw*h/24).toFixed(1)+' '+y.toFixed(1);}
+    out+=`<path d="${d}" fill="none" stroke="${s[1]}" stroke-width="2.4" ${k===3?'stroke-dasharray="5 4"':''}/>`;});
+  $('#activity-chart').innerHTML=out+'</svg>';
+  $('#activity-legend').innerHTML=sel.map(s=>`<span><i style="background:${s[1]}"></i>${s[0]}</span>`).join('');
+})();
+
+// richness per site + accumulation
+(function(){
+  const v=[['G0059',31],['G0110',22],['G0142',27],['G0151',35],['G0173',29],['G0188',25],['G0201',33],['G0215',20]];
+  const W=420,rowH=26; let out=`<svg viewBox="0 0 ${W} ${v.length*rowH+4}" role="img" aria-label="Species per site">`;
+  v.forEach((r,i)=>{const w=r[1]/38*(W-120);out+=`<text x="0" y="${i*rowH+17}">${r[0]}</text><rect x="52" y="${i*rowH+4}" width="${w}" height="16" rx="5" fill="var(--mint)" opacity=".85"/><text x="${58+w}" y="${i*rowH+17}" style="fill:var(--ink);font-weight:600">${r[1]}</text>`;});
+  $('#rich-sites').innerHTML=out+'</svg>';
+  const W2=420,H2=210,L=34,B=24,T=8,pw=W2-L-12,ph=H2-T-B; const n=12, pts=[];
+  for(let k=1;k<=n;k++)pts.push([k,Math.round(71*(1-Math.exp(-k/3.4))*0.95+ (k>1?0:-6))]);
+  const x=k=>L+pw*(k-1)/(n-1), y=s=>T+ph-ph*s/80;
+  let o=`<svg viewBox="0 0 ${W2} ${H2}" role="img" aria-label="Species accumulation curve">`;
+  [0,20,40,60,80].forEach(t=>o+=`<line x1="${L}" x2="${L+pw}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)" stroke-width=".6"/><text x="${L-6}" y="${y(t)+4}" text-anchor="end">${t}</text>`);
+  o+=`<line x1="${L}" x2="${L+pw}" y1="${y(71)}" y2="${y(71)}" stroke="var(--rose)" stroke-dasharray="5 4"/><text x="${L+pw}" y="${y(71)-5}" text-anchor="end" style="fill:var(--rose)">Chao2 71</text>`;
+  o+=`<path d="M${pts.map(p=>x(p[0])+' '+y(p[1])).join('L')}" fill="none" stroke="var(--sky)" stroke-width="2.4"/>`+pts.map(p=>`<circle cx="${x(p[0])}" cy="${y(p[1])}" r="3.4" fill="var(--sky)"/>`).join('');
+  o+=`<text x="${L+pw/2}" y="${H2-4}" text-anchor="middle">number of sites</text>`;
+  $('#accum').innerHTML=o+'</svg>';
+})();
+
+// detection history
+(function(){
+  const rows=['G0059','G0110','G0142','G0151','G0173','G0188'], nights=40, cw=15, ch=20, L=52;
+  let seed=11; const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+  let out=`<svg viewBox="0 0 ${L+nights*cw+4} ${rows.length*ch+22}" role="img" aria-label="Detection history">`;
+  rows.forEach((r,i)=>{out+=`<text x="${L-8}" y="${i*ch+14}" text-anchor="end">${r}</text>`;
+    const p=[.8,.35,.55,.9,.7,.15][i];
+    for(let d=0;d<nights;d++){const none=rnd()>.93, hit=rnd()<p;
+      out+=none?`<rect x="${L+d*cw}" y="${i*ch+2}" width="${cw-3}" height="${ch-5}" rx="3" fill="none" stroke="var(--line)" stroke-dasharray="2 2"/>`:`<rect x="${L+d*cw}" y="${i*ch+2}" width="${cw-3}" height="${ch-5}" rx="3" fill="${hit?'var(--mint)':'var(--soft)'}"/>`;}});
+  out+=`<text x="${L}" y="${rows.length*ch+16}">night 1</text><text x="${L+nights*cw}" y="${rows.length*ch+16}" text-anchor="end">night 40</text>`;
+  $('#history').innerHTML=out+'</svg>';
+})();
+
+// nav highlight + theme
+const links=[...document.querySelectorAll('nav a')];
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){links.forEach(l=>l.classList.toggle('on',l.getAttribute('href')==='#'+e.target.id));}}),{rootMargin:'-20% 0px -70% 0px'});
+document.querySelectorAll('main section').forEach(s=>io.observe(s));
+const btn=$('#theme');btn.onclick=()=>{const d=document.documentElement.dataset.theme==='dark';document.documentElement.dataset.theme=d?'':'dark';btn.textContent=d?'Dark mode':'Light mode';};
+</script>
+</body>
+</html>

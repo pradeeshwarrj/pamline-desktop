@@ -7,17 +7,18 @@ inside the installer. Users never install R, Python or ffmpeg.
 |---|---|---|
 | R | 4.5 | conda-forge |
 | pamline's R packages | latest | conda-forge (tuneR and seewave from CRAN) |
-| pamline | a fixed GitHub release tag (v1.2.0) | `scripts/install_r_extras.R` |
+| pamline | a fixed GitHub release tag (v1.3.0) | `scripts/install_r_extras.R` |
 | Python | 3.12 | conda-forge |
-| BirdNET (`birdnet`) | 0.2.16 (`>=0.2.16,<0.3`, as pamline requires) | PyPI |
+| BirdNET (`birdnet`) | 1.7.x (`>=1.7,<1.8`, as pamline 1.3.0 requires) | PyPI |
 | scikit-maad | `>=1.5,<2` (pamline's maad soundscape engine; adds scikit-image, matplotlib and pywavelets) | PyPI |
-| TensorFlow | 2.21 (2.16 on Intel Macs) | PyPI |
+| LiteRT (`ai-edge-litert`) | whatever `birdnet` 1.7 pulls in; runs the TFLite models (BirdNET 2.4, custom classifiers), replaces TensorFlow (not in the engine any more) | PyPI |
+| ONNX Runtime (`onnxruntime`) | whatever `birdnet` 1.7 pulls in; runs the official BirdNET 3.0 (`library: onnx`, pamline 1.3.1 or later) | PyPI |
 | ffmpeg | 8.x | conda-forge |
 | pandoc | 3.x (for the HTML report) | conda-forge |
 | uv | 0.13 (builds Workflow C's training environment when the user asks) | conda-forge |
 
 `pixi.toml` is the recipe and `pixi.lock` records the exact versions (commit
-it). It is solved for Windows, Apple Silicon Mac, Intel Mac and Linux. The
+it). It is solved for Windows, Apple Silicon Mac and Linux (Intel Macs are not supported). The
 runtime is sealed off from any R or Python the user already has (no personal R
 library, no `.Rprofile`).
 
@@ -57,7 +58,7 @@ pixi run Rscript scripts/check_example_project.R
 ## Which pamline is used
 
 pamline is always **downloaded from GitHub** at a fixed release tag, set by
-`PAMLINE_VERSION` in `scripts/install_r_extras.R` (now v1.2.0). No
+`PAMLINE_VERSION` in `scripts/install_r_extras.R` (now v1.3.0). No
 local copy of pamline is used or changed. To move to a newer pamline, change
 that one line and run `pixi run setup-r` again.
 
@@ -101,13 +102,12 @@ Two things this showed:
 
 | System | Packed (in the installer) | Unpacked on disk |
 |---|---|---|
-| Windows | about 1.0 GB | about 4.2 GB |
-| macOS, Apple Silicon | about 0.8 GB | about 3.5 GB |
-| macOS, Intel | about 0.8 GB | about 3.5 GB |
-| Linux | about 1.2 GB | about 4.5 GB |
+| Windows | to be measured | to be measured |
+| macOS, Apple Silicon | to be measured | to be measured |
+| Linux | to be measured | to be measured |
 
-TensorFlow is the biggest part (about 1.9 GB unpacked on Linux). Ways to make it
-smaller: use OpenBLAS instead of MKL on Windows (about 100 MB less to download),
-and run detection with BirdNET's lighter LiteRT backend instead of TensorFlow
-(installers of about 0.6 GB; needs pamline to use `birdnet` 1.x, and Intel Macs
-would keep TensorFlow).
+The engine no longer contains TensorFlow (it was about 1.9 GB unpacked on Linux
+in version 1.2.0): detection runs on `birdnet` 1.7 with LiteRT, so it should be
+clearly smaller than the 1.2.0 figures (1.0 / 0.8 / 1.2 GB packed). Measure it
+after the first 1.3.0 build and fill in the table. Another way to make it
+smaller: use OpenBLAS instead of MKL on Windows (about 100 MB less to download).

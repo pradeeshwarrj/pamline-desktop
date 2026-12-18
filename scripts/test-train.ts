@@ -1,7 +1,7 @@
 // Tests for the Train step logic. Run from the project folder:
 //   node scripts/test-train.ts
 import assert from 'node:assert/strict';
-import { atThreshold, badParams, count, filledParams, linePoints, lossRange, runsForPlot, samePath, score, scoreX, splitOutput, validModelName } from '../src/lib/trainLogic.ts';
+import { atThreshold, badParams, bestRun, clampRepeat, count, meanSd, repeatNameFits, repeatNames, filledParams, linePoints, lossRange, runsForPlot, samePath, score, scoreX, splitOutput, validModelName } from '../src/lib/trainLogic.ts';
 
 let n = 0;
 const ok = (name: string, fn: () => void) => {
@@ -66,6 +66,43 @@ ok('scores along the plot stay inside it', () => {
   assert.equal(scoreX(0.25), 25);
   assert.equal(scoreX(1.2), 100);
   assert.equal(scoreX(-1), 0);
+});
+
+ok('the number of runs is a whole number from 1 to 10', () => {
+  assert.equal(clampRepeat(1), 1);
+  assert.equal(clampRepeat('5'), 5);
+  assert.equal(clampRepeat(0), 1);
+  assert.equal(clampRepeat(25), 10);
+  assert.equal(clampRepeat(2.9), 2);
+  assert.equal(clampRepeat(''), 1);
+  assert.equal(clampRepeat('many'), 1);
+});
+ok('one run keeps the name, several are <name>_run01 ... like pamline\'s', () => {
+  assert.deepEqual(repeatNames('Check', 1), ['Check']);
+  assert.deepEqual(repeatNames('Check', 3), ['Check_run01', 'Check_run02', 'Check_run03']);
+  assert.equal(repeatNames('Check', 10)[9], 'Check_run10');
+});
+ok('a name must leave room for _run01 when it is trained more than once', () => {
+  assert.equal(repeatNameFits('a'.repeat(64), 1), true);
+  assert.equal(repeatNameFits('a'.repeat(62), 2), false);
+  assert.equal(repeatNameFits('a'.repeat(58), 2), true);
+});
+ok('mean and spread are shown as mean ± spread; no mean is a dash; one run has no spread', () => {
+  assert.equal(meanSd(0.9123, 0.0081), '0.912 ± 0.008');
+  assert.equal(meanSd(0.9, null), '0.900');
+  assert.equal(meanSd(null, null), '–');
+  assert.equal(meanSd(Number.NaN, 0.1), '–');
+});
+
+ok('the best run is the finished one with the highest AUPRC', () => {
+  const rows = [
+    { run: 1, status: 'ok', auprc: 0.81 }, { run: 2, status: 'ok', auprc: 0.93 }, { run: 3, status: 'error', auprc: null },
+    { run: 4, status: 'ok', auprc: 0.93 }, { run: 5, status: 'ok', auprc: null }
+  ];
+  assert.equal(bestRun(rows)?.run, 2);              // the first of equals
+  assert.equal(bestRun(rows.slice(2, 3)), null);    // a failed run is never the best
+  assert.equal(bestRun([]), null);
+  assert.equal(bestRun([{ run: 9, status: 'error', auprc: 0.99 }]), null);
 });
 
 console.log(`all ${n} train logic tests passed`);

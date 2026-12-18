@@ -203,6 +203,43 @@ tr_model_name <- function(x) {
   v
 }
 
+#' How many times to train the same classifier ("Repeat" on the Train screen): a whole number from 1 to 10.
+tr_repeat_count <- function(x, default = 1L) {
+  n <- suppressWarnings(as.integer(if (is.null(x) || !length(x)) default else x[[1L]]))
+  if (length(n) != 1L || is.na(n) || n < 1L || n > 10L) stop("Repeat the training 1 to 10 times.", call. = FALSE)
+  n
+}
+
+#' The names of the models of a repeated training: the name itself for one run, else <name>_run01, <name>_run02, ... as
+#' pamline's pam_birdnet_train_repeat() names its runs. Each is a model of its own in the models folder.
+tr_repeat_names <- function(name, n) {
+  if (n <= 1L) return(name)
+  out <- sprintf("%s_run%02d", name, seq_len(n))
+  if (any(nchar(out) > 64L)) stop("The model name is too long to add _run01 to it (up to 58 characters).", call. = FALSE)
+  out
+}
+
+#' One row of the repeat table from a run's record (<output>_run.yml; NULL when the run left none).
+tr_repeat_row <- function(k, output, status, record = NULL) {
+  num <- function(v) if (is.null(v) || !length(v)) NA_real_ else suppressWarnings(as.numeric(v[[1L]]))
+  list(run = as.integer(k), status = status, name = basename(output), output = output,
+       auprc = num(record$best$auprc), auroc = num(record$best$auroc), loss = num(record$best$loss),
+       best_epoch = num(record$best$epoch), elapsed_min = num(record$elapsed_min))
+}
+
+#' Mean, spread and range of the metrics over the runs that finished (as pamline's repeat summary).
+#' @param rows rows from tr_repeat_row().
+tr_repeat_summary <- function(rows) {
+  ok <- Filter(function(r) identical(r$status, "ok") && !is.na(r$auprc), rows)
+  lapply(c("auprc", "auroc", "loss"), function(m) {
+    x <- vapply(ok, function(r) r[[m]], numeric(1))
+    x <- x[!is.na(x)]
+    list(metric = m, n = length(x),
+         mean = if (length(x)) mean(x) else NA_real_, sd = if (length(x) > 1L) stats::sd(x) else NA_real_,
+         min = if (length(x)) min(x) else NA_real_, max = if (length(x)) max(x) else NA_real_)
+  })
+}
+
 #' Output prefix of a model (as birdnet-train's -o): <models_dir>/<name>/<name>.
 tr_train_output <- function(models_dir, name) file.path(models_dir, name, name)
 

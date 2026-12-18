@@ -15,12 +15,13 @@
   import { pickFolder, pickFile, showFolder, openFile } from '$lib/backend/tauri';
   import { project, refreshProject } from '$lib/backend/project.svelte';
   import { isActive } from '$lib/backend/longjob.svelte';
+  import WorkersCleanup from '$lib/components/WorkersCleanup.svelte';
   import {
     train, loadTrainState, showModel, setupJob, setupEnv, stopSetup, trainJob, startTraining, stopTraining,
     trainMinutesElapsed, useInWorkflowA, MAIN_PARAMS, MORE_NUMBERS, SWITCHES, CHOICES, WHOLE, ANALYZER_DEFAULTS,
     type DatasetClass, type ModelRow, type EvalRow
   } from '$lib/backend/train.svelte';
-  import { atThreshold, badParams, count, lossRange, samePath, score, validModelName } from '$lib/trainLogic';
+  import { atThreshold, badParams, bestRun, clampRepeat, count, lossRange, meanSd, repeatNameFits, repeatNames, samePath, score, validModelName } from '$lib/trainLogic';
   import { t } from '$lib/i18n';
 
   onMount(() => {
@@ -53,8 +54,18 @@
   const nClips = $derived((st?.dataset?.classes ?? []).reduce((a, c) => a + c.n_audio, 0));
 
   // ---- settings ----
-  const nameOk = $derived(validModelName(train.name));
-  const nameTaken = $derived(!!st?.models.some((m) => m.has_model && m.name === train.name.trim()));
+  const runs = $derived(clampRepeat(train.repeatN));
+  const best = $derived(bestRun(train.repeat.rows));
+  let usingBest = $state(false);
+  async function useBest() {
+    if (!best) return;
+    usingBest = true;
+    const err = await useInWorkflowA(best.output);
+    train.usedMessage = err || t('training.train.used', { name: best.name });
+    usingBest = false;
+  }
+  const nameOk = $derived(validModelName(train.name) && repeatNameFits(train.name, runs));
+  const nameTaken = $derived(repeatNames(train.name.trim(), runs).some((nm) => st?.models.some((m) => m.has_model && m.name === nm)));
   const bad = $derived(badParams(train.params, WHOLE));
   const cacheReady = $derived(train.cacheMode !== 'load' || /\.npz$/i.test(train.cacheFile.trim()));
   const hasInput = $derived(train.cacheMode === 'load' ? cacheReady : !!st?.data_exists);
@@ -238,6 +249,10 @@
         {#if !nameOk}<span class="problem">{t('training.train.nameBad')}</span>
         {:else}<span class="sub">{st ? `${st.models_dir.replace(/\\/g, '/')}/${train.name.trim()}/${train.name.trim()}.tflite` : ''}</span>{/if}
       </label>
+      <label class="field"><span>{t('training.train.runs')}</span>
+        <input class="input" type="number" min="1" max="10" step="1" bind:value={train.repeatN} onblur={() => (train.repeatN = runs)} />
+        <span class="sub">{runs > 1 ? t('training.train.runsMany', { n: runs, first: repeatNames(train.name.trim(), runs)[0], last: repeatNames(train.name.trim(), runs)[runs - 1] }) : t('training.train.runsOne')}</span>
+      </label>
     </div>
     <div class="fields four">
       {#each MAIN_PARAMS as k (k)}
@@ -325,6 +340,7 @@
     <Card title={t('training.train.progressTitle')} hint={training ? phaseText : t(`training.train.jobStatus.${trainJob.status}`)}>
       <ProgressBar percent={trainJob.status === 'finished' ? 100 : (prog?.fraction ?? 0) * 100} indeterminate={training && !prog} label={t('training.train.progressTitle')} dim={!training} />
       <div class="row meta">
+        {#if train.repeat.n > 1}<span><strong>{t('training.train.runOf', { k: train.repeat.k, n: train.repeat.n })}</strong></span>{/if}
         {#if prog?.epoch}<span>{t('training.train.epochOf', { n: prog.epoch, total: prog.n_epochs ?? '?' })}</span>{/if}
         {#if prog?.phase === 'loading' && prog.n_classes}<span>{t('training.train.classesLoaded', { n: prog.classes_done, total: prog.n_classes })}</span>{/if}
         {#if prog?.download_pct !== null && prog?.phase === 'downloading'}<span>{t('training.train.downloadPct', { n: prog.download_pct })}</span>{/if}
@@ -351,6 +367,49 @@
       {#if trainJob.runDir}<div class="actions"><Button onclick={() => showFolder(trainJob.runDir)}>{t('training.train.showFolder')}</Button></div>{/if}
     </Card>
   {/if}
+
+  {#if train.repeat.rows.length}
+    <Card title={t('training.train.repeatTitle', { n: train.repeat.n })} hint={t('training.train.repeatHint')}>
+      <table class="rep">
+        <thead><tr>
+          <th>{t('training.train.repeatRun')}</th><th>{t('training.train.repeatModel')}</th><th>AUPRC</th><th>AUROC</th>
+          <th>{t('training.train.curveLoss')}</th><th>{t('training.train.repeatBest')}</th><th>{t('training.train.repeatMin')}</th>
+        </tr></thead>
+        <tbody>
+          {#each train.repeat.rows as r (r.run)}
+            <tr class:bad={r.status !== 'ok'}>
+              <td>{r.run}</td><td>{r.name}</td>
+              {#if r.status === 'ok'}
+                <td>{score(r.auprc)}</td><td>{score(r.auroc)}</td><td>{r.loss === null ? '–' : r.loss.toFixed(3)}</td><td>{r.best_epoch ?? '–'}</td><td>{r.elapsed_min === null ? '–' : r.elapsed_min.toFixed(1)}</td>
+              {:else}<td colspan="5">{t('training.train.repeatFailed')}</td>{/if}
+            </tr>
+          {/each}
+        </tbody>
+        {#if train.repeat.summary}
+          <tfoot>
+            {#each train.repeat.summary as m (m.metric)}
+              <tr>
+                <td colspan="2">{t('training.train.repeatMean', { metric: m.metric === 'auprc' ? 'AUPRC' : m.metric === 'auroc' ? 'AUROC' : t('training.train.curveLoss'), n: m.n })}</td>
+                <td colspan="5">{meanSd(m.mean, m.sd)} <span class="sub">({meanSd(m.min, null)} – {meanSd(m.max, null)})</span></td>
+              </tr>
+            {/each}
+          </tfoot>
+        {/if}
+      </table>
+      {#if train.repeat.summary}<p class="muted">{t('training.train.repeatNote')}</p>{/if}
+      {#if best && !training}
+        <div class="actions">
+          <Button variant="primary" onclick={useBest} disabled={usingBest || inUse(best.output)}>
+            {inUse(best.output) ? t('training.train.bestInUse', { name: best.name }) : t('training.train.useBest', { name: best.name })}
+          </Button>
+          <span class="muted">{t('training.train.bestHint')}</span>
+        </div>
+        {#if train.usedMessage}<p class="muted">{train.usedMessage}</p>{/if}
+      {/if}
+    </Card>
+  {/if}
+
+  <WorkersCleanup project={project.folder} disabled={training} />
 
   <!-- 4. trained models -->
   <Card title={t('training.train.modelsTitle')} hint={st?.models.length ? t('training.train.modelsHint') : t('training.train.noModels')}>
@@ -435,6 +494,12 @@
 <style>
   .muted { margin: 0; font-size: var(--text-sm); color: var(--muted); }
   .sub { font-size: var(--text-sm); color: var(--muted); word-break: break-all; }
+  table.rep { width: 100%; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+  table.rep th, table.rep td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  table.rep th:nth-child(-n+2), table.rep td:nth-child(-n+2) { text-align: left; }
+  table.rep th { color: var(--muted); font-weight: var(--weight-medium); }
+  table.rep tr.bad td { color: var(--rose-ink); }
+  table.rep tfoot td { font-weight: var(--weight-semibold); text-align: left; }
   .note { margin: 0; font-size: var(--text-sm); color: var(--peach-ink); }
   .problem { margin: 0; color: var(--rose-ink); font-weight: var(--weight-semibold); font-size: var(--text-sm); white-space: pre-wrap; }
   .problems { margin: 0; padding-left: var(--space-5); font-size: var(--text-sm); color: var(--rose-ink); }

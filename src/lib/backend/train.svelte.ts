@@ -6,7 +6,7 @@
 import { runJob, failureMessage, type JobEvent } from './tauri';
 import { createLongJob } from './longjob.svelte';
 import { saveChanges } from './settings.svelte';
-import { filledParams, splitOutput, type ParamValue } from '$lib/trainLogic';
+import { clampRepeat, filledParams, splitOutput, type ParamValue } from '$lib/trainLogic';
 
 export interface TrainEnv {
   dir: string;
@@ -152,6 +152,20 @@ export const ANALYZER_DEFAULTS: Record<string, number | string> = {
   model_formats: 'tflite', autotune_metric: 'val_AUPRC'
 };
 
+/** One run of a repeated training (the bridge's tr_repeat_row()). */
+export interface RepeatRow {
+  run: number;
+  status: 'ok' | 'error';
+  name: string;
+  output: string;
+  auprc: number | null;
+  auroc: number | null;
+  loss: number | null;
+  best_epoch: number | null;
+  elapsed_min: number | null;
+}
+export interface RepeatSummary { metric: 'auprc' | 'auroc' | 'loss'; n: number; mean: number | null; sd: number | null; min: number | null; max: number | null }
+
 export const train = $state({
   status: 'idle' as 'idle' | 'loading' | 'failed',
   state: null as TrainState | null,
@@ -174,6 +188,9 @@ export const train = $state({
   evalThreshold: 'opt' as 'opt' | 'default',
   /** "Use in Workflow A" */
   usedMessage: '',
+  /** how many times to train the same classifier (1 to 10), and what a repeat has done so far */
+  repeatN: 1,
+  repeat: { k: 0, n: 0, rows: [] as RepeatRow[], summary: null as RepeatSummary[] | null },
   /** setting up the environment: the step, and the download in bytes */
   setup: { phase: '' as SetupPhase | '', done: 0, total: 0, n: 0, of: 0 }
 });
@@ -223,6 +240,7 @@ export async function loadTrainState(project: string) {
     train.dataDir = train.testDir = '';
     train.usedMessage = '';
     train.cacheMode = 'off';
+    train.repeat = { k: 0, n: 0, rows: [], summary: null };
     train.cacheFile = '';
     train.cacheNote = null;
   }
@@ -257,6 +275,9 @@ const run = createLongJob((e) => {
   if (e.type === 'train_progress') train.progress = e as unknown as TrainProgress;
   if (e.type === 'train_model') train.model = e as unknown as TrainModel;
   if (e.type === 'train_cache') train.cacheNote = e as unknown as CacheNote;
+  if (e.type === 'train_repeat') { train.repeat.k = Number(e.k); train.repeat.n = Number(e.n); train.progress = null; }
+  if (e.type === 'train_repeat_run') train.repeat.rows.push(e.row as unknown as RepeatRow);
+  if (e.type === 'train_repeat_done') train.repeat.summary = (e.summary ?? []) as unknown as RepeatSummary[];
   if (e.type === 'finished' && train.project) void loadTrainState(train.project); // the list of models changed
 });
 export const trainJob = run.state;
@@ -268,10 +289,11 @@ export function startTraining(project: string) {
   train.model = null;
   train.usedMessage = '';
   train.cacheNote = null;
+  train.repeat = { k: 0, n: 0, rows: [], summary: null };
   const cache = train.cacheMode === 'off' ? {} : train.cacheMode === 'save' ? { cache_mode: 'save' } : { cache_mode: 'load', cache_file: train.cacheFile };
   return run.start({
     job: 'train_run', project,
-    train: { ...folders(), name: train.name.trim(), overwrite: train.overwrite, use_test: train.useTest, params: filledParams(train.params), ...cache }
+    train: { ...folders(), name: train.name.trim(), overwrite: train.overwrite, use_test: train.useTest, params: filledParams(train.params), repeat_n: clampRepeat(train.repeatN), ...cache }
   });
 }
 

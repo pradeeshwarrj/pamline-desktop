@@ -51,6 +51,12 @@ export interface ModelInput {
   n_sites: number;
   site_covariates: string[] | string;
   obs_covariates: string[] | string;
+  covariates_file?: string | null;
+  season_covariates_file?: string | null;
+  season_covariates?: string[] | string;
+  seasons_by?: 'none' | 'year' | 'month';
+  /** the seasons that were made (one row each) */
+  seasons?: { season: string; start: string; end: string }[];
   checks: { check: string; passed: boolean; detail: string }[];
   files: string[] | string;
 }
@@ -110,11 +116,18 @@ export async function buildOccupancy(project: string) {
   }
 }
 
-export async function prepareModelInput(project: string, response: 'detection' | 'counts', standardize: boolean) {
+export async function prepareModelInput(
+  project: string, response: 'detection' | 'counts', standardize: boolean,
+  extra: { covariatesFile?: string; seasonCovariatesFile?: string; seasonsBy?: 'none' | 'year' | 'month' } = {}
+) {
   occupancy.modelStatus = 'running';
   occupancy.modelMessage = '';
   try {
-    const events = await runJob({ job: 'model_input', project, response, standardize });
+    const events = await runJob({
+      job: 'model_input', project, response, standardize,
+      covariates_file: extra.covariatesFile || undefined, seasons_by: extra.seasonsBy ?? 'none',
+      season_covariates_file: extra.seasonsBy && extra.seasonsBy !== 'none' ? extra.seasonCovariatesFile || undefined : undefined
+    });
     const m = events.find((e) => e.type === 'model_input');
     const finished = events.find((e) => e.type === 'finished');
     if (m && finished?.status === 'ok') {

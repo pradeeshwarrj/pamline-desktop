@@ -27,6 +27,7 @@
   let mediaUrl = $state('');
   let useValidation = $state(true);
   let qcOnly = $state(false);
+  let withProbabilities = $state(false);
   let customDir = $state<Record<ExportFormat, string>>({ pamdp: '', darwincore: '' });
   let seeded = '';
 
@@ -67,7 +68,8 @@
   const make = () =>
     runExport(project.folder, tab, {
       out_dir: dir, title, description, license, classified_by: classifiedBy, file_public: filePublic,
-      media_url: mediaUrl, use_validation: useValidation, qc_only: qcOnly, archive: makesArchive
+      media_url: mediaUrl, use_validation: useValidation, qc_only: qcOnly, archive: makesArchive,
+      probabilities: withProbabilities && !!info?.calibrated?.exists
     });
 
   const save = () => saveExportSettings(project.folder, { license, file_public: filePublic, media_url: mediaUrl, title });
@@ -148,6 +150,8 @@
   <Card title={t('export.eventsTitle')}>
     <label class="check"><input type="checkbox" bind:checked={useValidation} /> {t('export.useValidation')}</label>
     <label class="check"><input type="checkbox" bind:checked={qcOnly} /> {t('export.qcOnly')}</label>
+    <label class="check"><input type="checkbox" bind:checked={withProbabilities} disabled={!info?.calibrated?.exists} /> {t('export.probabilities')}</label>
+    <p class="muted">{info?.calibrated?.exists ? t('export.probHave', { when: info.calibrated.updated ?? '' }) : t('export.probNone')}</p>
   </Card>
 
   <Card title={t('export.peopleTitle')} hint={t('export.peopleHint')}>

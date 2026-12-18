@@ -11,7 +11,7 @@
   import { theme } from '$lib/theme/theme.svelte';
   import { t } from '$lib/i18n';
 
-  let { audioSrc, pictureSrc, audio, eventStart, eventEnd, maxHz = 12000, label }: {
+  let { audioSrc, pictureSrc, audio, eventStart, eventEnd, maxHz = 12000, label, column = null, columnWidth = $bindable(null), widthKey = '' }: {
     audioSrc: string;
     pictureSrc: string;          // pamline's spectrogram PNG
     audio: HTMLAudioElement | null;
@@ -20,6 +20,11 @@
     eventEnd?: number;
     maxHz?: number;
     label: string;
+    /** the element whose width the corner handle changes (the Validate screen's picture column); without it only the height changes */
+    column?: HTMLElement | null;
+    columnWidth?: number | null;
+    /** where the chosen width is remembered */
+    widthKey?: string;
   } = $props();
   const hasEvent = $derived(eventStart !== undefined && eventEnd !== undefined);
 
@@ -58,7 +63,74 @@
 
   // Zoom: time (horizontal) and frequency (vertical), each 1x to 8x. The picture scrolls inside a fixed frame.
   const ZOOMS = [1, 1.5, 2, 3, 4, 6, 8];
-  const PLOT_H = 240;                // height of the visible frame, px
+  // Height of the visible frame: the user drags the handle under the picture; remembered between sessions.
+  const HEIGHT_KEY = 'pamline-spectrogram-height';
+  const DEFAULT_H = 240;
+  const MIN_H = 120;
+  const maxH = () => Math.max(MIN_H, (typeof window === 'undefined' ? 1000 : window.innerHeight) - 220);
+  let plotH = $state((() => { try { const v = Number(localStorage.getItem(HEIGHT_KEY)); return v >= MIN_H ? v : DEFAULT_H; } catch { return DEFAULT_H; } })());
+  const MIN_W = 360;
+  const maxW = () => Math.max(MIN_W, column?.parentElement?.clientWidth ?? 1400);
+  let sizing: { x: number; y: number; h: number; w: number } | null = null;
+  const saveHeight = () => { try { localStorage.setItem(HEIGHT_KEY, String(plotH)); } catch { /* not remembered */ } };
+  const saveWidth = () => {
+    if (!widthKey) return;
+    try { if (columnWidth) localStorage.setItem(widthKey, String(columnWidth)); else localStorage.removeItem(widthKey); } catch { /* not remembered */ }
+  };
+  // The handle in the bottom right corner makes the picture taller or shorter and, on the Validate screen,
+  // wider or narrower (the side panel moves below it when there is no room).
+  function gripDown(e: PointerEvent) {
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    sizing = { x: e.clientX, y: e.clientY, h: plotH, w: column?.getBoundingClientRect().width ?? 0 };
+  }
+  function gripMove(e: PointerEvent) {
+    if (!sizing) return;
+    plotH = Math.round(Math.min(Math.max(sizing.h + e.clientY - sizing.y, MIN_H), maxH()));
+    if (column) columnWidth = Math.round(Math.min(Math.max(sizing.w + e.clientX - sizing.x, MIN_W), maxW()));
+  }
+  function gripUp() {
+    if (!sizing) return;
+    sizing = null;
+    saveHeight();
+    saveWidth();
+  }
+  function gripReset() {
+    plotH = DEFAULT_H;
+    columnWidth = null;
+    try { localStorage.removeItem(HEIGHT_KEY); } catch { /* not remembered */ }
+    saveWidth();
+  }
+  function gripKey(e: KeyboardEvent) {
+    const dh = e.key === 'ArrowUp' ? -20 : e.key === 'ArrowDown' ? 20 : 0;
+    const dw = column ? (e.key === 'ArrowLeft' ? -40 : e.key === 'ArrowRight' ? 40 : 0) : 0;
+    if (!dh && !dw) return;
+    e.preventDefault();
+    e.stopPropagation();   // the arrow keys also step through the clips
+    if (dh) { plotH = Math.min(Math.max(plotH + dh, MIN_H), maxH()); saveHeight(); }
+    if (dw) { columnWidth = Math.min(Math.max((columnWidth ?? column?.getBoundingClientRect().width ?? MIN_W) + dw, MIN_W), maxW()); saveWidth(); }
+  }
+
+  // Display settings (as in the Label step), remembered between sessions: FFT size, highest frequency,
+  // contrast (dB below the loudest sounds that still show colour; none = automatic) and gain.
+  const DISPLAY_KEY = 'pamline-spectrogram-display';
+  const NFFTS = [512, 1024, 2048];
+  const TOPS = [4000, 6000, 8000, 10000, 12000, 16000, 24000];
+  interface Display { nfft: number; top: number | null; contrast: number | null; gain: number }
+  const readDisplay = (): Display => {
+    try {
+      const v = JSON.parse(localStorage.getItem(DISPLAY_KEY) ?? '{}');
+      return {
+        nfft: NFFTS.includes(v.nfft) ? v.nfft : 1024,
+        top: TOPS.includes(v.top) ? v.top : null,
+        contrast: typeof v.contrast === 'number' && v.contrast >= 20 && v.contrast <= 100 ? v.contrast : null,
+        gain: typeof v.gain === 'number' && Math.abs(v.gain) <= 30 ? v.gain : 0
+      };
+    } catch { return { nfft: 1024, top: null, contrast: null, gain: 0 }; }
+  };
+  let display = $state<Display>(readDisplay());
+  let showDisplay = $state(false);
+  const saveDisplay = () => { try { localStorage.setItem(DISPLAY_KEY, JSON.stringify(display)); } catch { /* not remembered */ } };
+  const defaultDisplay = $derived(display.contrast === null && display.gain === 0 && display.nfft === 1024 && display.top === null);
   const ZOOM_KEY = 'pamline-spectrogram-zoom';
   const ZOOM_F_KEY = 'pamline-spectrogram-zoom-freq';
   const readZoom = (key: string) => {
@@ -82,11 +154,11 @@
       requestAnimationFrame(() => { if (scroller) scroller.scrollLeft = centre * scroller.scrollWidth - anchor * scroller.clientWidth; });
     } else {
       if (next === zoomF) return;
-      const view = PLOT_H;
-      const centre = el && el.scrollHeight > 0 ? (el.scrollTop + anchor * view) / (PLOT_H * zoomF) : 0;
+      const view = plotH;
+      const centre = el && el.scrollHeight > 0 ? (el.scrollTop + anchor * view) / (plotH * zoomF) : 0;
       zoomF = next;
       try { localStorage.setItem(ZOOM_F_KEY, String(next)); } catch { /* not remembered */ }
-      requestAnimationFrame(() => { if (scroller) scroller.scrollTop = centre * PLOT_H * zoomF - anchor * view; });
+      requestAnimationFrame(() => { if (scroller) scroller.scrollTop = centre * plotH * zoomF - anchor * view; });
     }
   }
   function zoomStep(axis: 'time' | 'freq', dir: 1 | -1, anchor = 0.5) {
@@ -98,7 +170,57 @@
     setZoom('freq', 1);
   }
 
-  // Ctrl or Cmd + wheel zooms time around the pointer, Ctrl + Shift (or Alt) + wheel zooms frequency.
+  // As in the Label step: "Zoom to area" lets you drag a box on the picture and zooms to it; + and - zoom
+  // the time axis, 0 resets; Alt + wheel zooms frequency.
+  let zoomBox = $state(false);
+  let sel = $state<{ x0: number; y0: number; x1: number; y1: number } | null>(null);   // fractions of the whole picture
+  let selMoved = false;
+  const floorZoom = (factor: number) => ZOOMS.filter((z) => z <= factor + 1e-6).pop() ?? 1;
+  const frac = (e: PointerEvent) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
+  };
+  function boxDown(e: PointerEvent) {
+    if (!zoomBox) return;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    const p = frac(e);
+    sel = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+    selMoved = false;
+  }
+  function boxMove(e: PointerEvent) {
+    if (!sel) return;
+    const p = frac(e);
+    sel = { ...sel, x1: p.x, y1: p.y };
+    selMoved = true;
+  }
+  function boxUp() {
+    const b = sel;
+    sel = null;
+    if (!b || !selMoved) return;
+    const dx = Math.abs(b.x1 - b.x0), dy = Math.abs(b.y1 - b.y0);
+    if (dx < 0.01 && dy < 0.01) return;
+    const zt = dx >= 0.01 ? floorZoom(1 / dx) : zoomT, zf = dy >= 0.01 ? floorZoom(1 / dy) : zoomF;
+    const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+    zoomT = zt;
+    zoomF = zf;
+    try { localStorage.setItem(ZOOM_KEY, String(zt)); localStorage.setItem(ZOOM_F_KEY, String(zf)); } catch { /* not remembered */ }
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (!scroller) return;
+      scroller.scrollLeft = cx * scroller.scrollWidth - scroller.clientWidth / 2;
+      scroller.scrollTop = cy * plotH * zf - plotH / 2;
+    }));
+  }
+  function onKey(e: KeyboardEvent) {
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || e.ctrlKey || e.metaKey || e.altKey || mode !== 'app') return;
+    if (e.key === '+' || e.key === '=') zoomStep('time', 1);
+    else if (e.key === '-' || e.key === '_') zoomStep('time', -1);
+    else if (e.key === '0') resetZoom();
+    else return;
+    e.preventDefault();
+  }
+
+  // Ctrl or Cmd + wheel zooms time around the pointer, Alt (or Ctrl + Shift) + wheel zooms frequency.
   // A plain wheel scrolls up and down when zoomed in vertically, otherwise sideways.
   $effect(() => {
     const el = scroller;
@@ -106,8 +228,8 @@
     const onWheel = (e: WheelEvent) => {
       const rect = el.getBoundingClientRect();
       const ax = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-      const ay = Math.max(0, Math.min(1, (e.clientY - rect.top) / PLOT_H));
-      if ((e.ctrlKey || e.metaKey) && (e.shiftKey || e.altKey)) {
+      const ay = Math.max(0, Math.min(1, (e.clientY - rect.top) / plotH));
+      if (e.altKey || ((e.ctrlKey || e.metaKey) && e.shiftKey)) {
         e.preventDefault();
         zoomStep('freq', (e.deltaY || e.deltaX) < 0 ? 1 : -1, ay);
       } else if (e.ctrlKey || e.metaKey) {
@@ -146,13 +268,13 @@
   // Compute the picture from the decoded audio, and again when the time zoom changes
   // (one column per screen pixel). Frequency zoom only stretches the rows already computed.
   $effect(() => {
-    const buf = buffer, z = zoomT, mine = request;
+    const buf = buffer, z = zoomT, mine = request, hz = display.top ?? maxHz, nfft = display.nfft;
     if (!buf) return;
     const timer = window.setTimeout(() => {
       try {
         const width = (box?.clientWidth ?? 900) * z;
         const cols = Math.min(9000, Math.round(width * (window.devicePixelRatio || 1)));
-        const result = computeSpectrogram(buf, cols, maxHz);
+        const result = computeSpectrogram(buf, cols, hz, nfft);
         if (mine === request) data = result;
       } catch {
         if (mine === request) failed = true;
@@ -177,7 +299,7 @@
         scroller.scrollLeft = 0;
       }
     }
-    if (zoomF > 1) scroller.scrollTop = PLOT_H * zoomF - PLOT_H;   // calls are usually low: start at the bottom
+    if (zoomF > 1) scroller.scrollTop = plotH * zoomF - plotH;   // calls are usually low: start at the bottom
   });
 
   // Keep the playhead in view while playing.
@@ -200,7 +322,10 @@
     const stops = chosen?.stops
       ? [...chosen.stops]
       : [css.getPropertyValue('--spec-quiet'), css.getPropertyValue('--accent-tint'), css.getPropertyValue('--accent-ink')];
-    paintSpectrogram(canvas, data, stops, rev);
+    // the loud end (+ gain) is full colour and everything `contrast` dB quieter is background (as in the Label step)
+    const c = display.contrast, g = display.gain;
+    const d = c ? { ...data, highDb: data.topDb + g, lowDb: data.topDb + g - c } : { ...data, highDb: data.highDb + g, lowDb: data.lowDb + g };
+    paintSpectrogram(canvas, d, stops, rev);
   });
 
   // Follow the audio position.
@@ -245,7 +370,16 @@
   }
 </script>
 
+<svelte:window onkeydown={onKey} />
+
 <div class="wrap" bind:this={box}>
+  {#if showApp}
+    <button type="button" class="corner" aria-label={t('validate.resizePicture')} title={t('validate.resizePictureHint')}
+      onpointerdown={gripDown} onpointermove={gripMove} onpointerup={gripUp} onpointercancel={gripUp}
+      ondblclick={gripReset} onkeydown={gripKey}>
+      <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M11 3L3 11M11 7L7 11" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" /></svg>
+    </button>
+  {/if}
   <div class="bar">
     {#if showApp}
       <div class="zoom" role="group" aria-label={t('validate.zoomTime')}>
@@ -260,6 +394,7 @@
         <button type="button" class="level" onclick={() => setZoom('freq', 1)} disabled={zoomF === 1} title={t('validate.zoomReset')}>{zoomF}×</button>
         <button type="button" onclick={() => zoomStep('freq', 1)} disabled={zoomF >= ZOOMS[ZOOMS.length - 1]} aria-label={t('validate.zoomFreqIn')} title={t('validate.zoomFreqIn')}>+</button>
       </div>
+      <button type="button" class="reset" class:on={zoomBox} onclick={() => (zoomBox = !zoomBox)} aria-pressed={zoomBox} title={t('validate.zoomBoxHint')}>{t('validate.zoomBox')}</button>
       <button type="button" class="reset" onclick={resetZoom} disabled={zoomT === 1 && zoomF === 1}>{t('validate.zoomResetAll')}</button>
       <label class="scheme">
         <span>{t('validate.colours')}</span>
@@ -268,6 +403,7 @@
         </select>
       </label>
       <label class="rev"><input type="checkbox" checked={reverse} onchange={(e) => setReverse(e.currentTarget.checked)} /> {t('validate.reverseColours')}</label>
+      <button type="button" class="reset" class:on={showDisplay} onclick={() => (showDisplay = !showDisplay)} aria-expanded={showDisplay}>{t('training.label.display')}</button>
     {/if}
     <div class="views" role="group" aria-label={t('validate.spectrogramView')}>
       <button type="button" class:on={mode === 'app'} onclick={() => setMode('app')} disabled={failed}>{t('validate.viewApp')}</button>
@@ -275,19 +411,48 @@
     </div>
   </div>
 
+  {#if showApp && showDisplay}
+    <div class="bar display">
+      <label class="scheme"><span>{t('training.label.nfft')}</span>
+        <select value={display.nfft} onchange={(e) => { display.nfft = Number(e.currentTarget.value); saveDisplay(); }}>
+          {#each NFFTS as n (n)}<option value={n}>{n}</option>{/each}
+        </select>
+      </label>
+      <label class="scheme"><span>{t('validate.maxFreq')}</span>
+        <select value={display.top ?? ''} onchange={(e) => { display.top = e.currentTarget.value ? Number(e.currentTarget.value) : null; saveDisplay(); }}>
+          <option value="">{t('training.label.auto')} ({maxHz / 1000} kHz)</option>
+          {#each TOPS as f (f)}<option value={f}>{t('training.label.khz', { n: f / 1000 })}</option>{/each}
+        </select>
+      </label>
+      <label class="scheme" title={t('training.label.contrastHint')}><span>{t('training.label.contrast')}</span>
+        <input type="range" min="20" max="100" step="5" value={display.contrast ?? 60}
+          oninput={(e) => { display.contrast = Number(e.currentTarget.value); saveDisplay(); }} />
+        <span class="val">{display.contrast ? `${display.contrast} dB` : t('training.label.auto')}</span>
+      </label>
+      <label class="scheme" title={t('training.label.gainHint')}><span>{t('training.label.gain')}</span>
+        <input type="range" min="-30" max="30" step="1" value={display.gain}
+          oninput={(e) => { display.gain = Number(e.currentTarget.value); saveDisplay(); }} />
+        <span class="val">{display.gain > 0 ? '+' : ''}{display.gain} dB</span>
+      </label>
+      <button type="button" class="reset" onclick={() => { display = { nfft: 1024, top: null, contrast: null, gain: 0 }; saveDisplay(); }} disabled={defaultDisplay}>{t('training.label.autoScale')}</button>
+    </div>
+  {/if}
+
   {#if showApp}
     <div class="plot">
-      <div class="freq" aria-hidden="true" style="height: {PLOT_H}px">
-        <div class="freq-inner" style="height: {PLOT_H * zoomF}px; transform: translateY({-scrollTop}px)">
+      <div class="freq" aria-hidden="true" style="height: {plotH}px">
+        <div class="freq-inner" style="height: {plotH * zoomF}px; transform: translateY({-scrollTop}px)">
           {#each freqTicks as tick (tick.khz)}
             <span class:first={tick.top <= 0.01} class:last={tick.khz === 0} style="top: {tick.top}%">{tick.khz}</span>
           {/each}
         </div>
       </div>
       <div class="area">
-        <div class="scroller" style="height: {PLOT_H + 16}px" bind:this={scroller} onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)}>
-          <div class="inner" style="width: {zoomT * 100}%; height: {PLOT_H * zoomF + 16}px">
-            <button type="button" class="canvas-btn" style="height: {PLOT_H * zoomF}px" onclick={seek} aria-label={label}>
+        <div class="scroller" style="height: {plotH + 16}px" bind:this={scroller} onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)}>
+          <div class="inner" style="width: {zoomT * 100}%; height: {plotH * zoomF + 16}px">
+            <button type="button" class="canvas-btn" class:boxing={zoomBox} style="height: {plotH * zoomF}px"
+              onclick={(e) => { if (!zoomBox) seek(e); }} aria-label={label}
+              onpointerdown={boxDown} onpointermove={boxMove} onpointerup={boxUp} onpointercancel={boxUp}>
               <canvas bind:this={canvas}></canvas>
               {#if loading}<span class="loading">{t('validate.drawingSpec')}</span>{/if}
               {#if duration}
@@ -295,6 +460,9 @@
                   <span class="event" style="left: {pct(eventStart as number)}%; width: {pct(eventEnd as number) - pct(eventStart as number)}%"></span>
                 {/if}
                 <span class="playhead" style="left: {pct(playhead)}%"></span>
+              {/if}
+              {#if sel}
+                <span class="zbox" style="left: {Math.min(sel.x0, sel.x1) * 100}%; top: {Math.min(sel.y0, sel.y1) * 100}%; width: {Math.abs(sel.x1 - sel.x0) * 100}%; height: {Math.abs(sel.y1 - sel.y0) * 100}%"></span>
               {/if}
             </button>
             <div class="time" aria-hidden="true">
@@ -369,6 +537,14 @@
   .time { position: sticky; bottom: 0; background: var(--surface); height: 16px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .time span { position: absolute; transform: translateX(-50%); top: 2px; }
   .time span:first-child { transform: none; }
-  .units { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+  .units { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); min-height: 18px; padding-right: 24px; }   /* the corner handle sits to the right of the "s" */
+  .corner { position: absolute; right: 0; bottom: 0; z-index: 3; width: 18px; height: 18px; padding: 0; border: 0; background: transparent;
+    color: var(--muted); display: grid; place-items: center; cursor: nwse-resize; border-radius: 6px; touch-action: none; }
+  .corner:hover, .corner:focus-visible { color: var(--accent-ink); }
+  .scheme .val { min-width: 4.5em; font-variant-numeric: tabular-nums; }
+  .scheme input[type='range'] { width: 110px; }
+  .canvas-btn.boxing { cursor: zoom-in; touch-action: none; }
+  .zbox { position: absolute; pointer-events: none; border: 1.5px dashed var(--accent-ink); background: color-mix(in srgb, var(--accent-ink) 8%, transparent); }
+  .reset.on { color: var(--ink); border-color: var(--accent-ink); }
   .picture { display: block; width: 100%; height: auto; border-radius: var(--radius-lg); background: #000; }
 </style>

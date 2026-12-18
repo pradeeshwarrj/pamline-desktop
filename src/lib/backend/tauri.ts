@@ -33,7 +33,8 @@ export interface JobSpec {
     | 'project_create' | 'config_save_as' | 'model_info' | 'model_download'
     | 'diagnostics' | 'example_project'
     | 'label_state' | 'label_import' | 'label_export' | 'label_rename' | 'label_clips_plan' | 'label_clips_run'
-    | 'train_state' | 'train_setup' | 'train_run' | 'train_results';
+    | 'train_state' | 'train_setup' | 'train_run' | 'train_results'
+    | 'birdnet_workers' | 'benchmark' | 'calibration_probabilities' | 'calibration_manual';
   project: string;
   birdnet?: Record<string, unknown>;
   sample_n?: number | null;
@@ -52,9 +53,10 @@ export interface JobSpec {
   /** project_create / config_save_as: the settings file to write. */
   target?: string;
   force?: boolean;
-  /** model_download: which model (default BirdNET v2.4) and its precision (BirdNET+ V3.0). */
+  /** model_download: which model (default BirdNET v2.4); for the official BirdNET 3.0 also its precision and label language. */
   model?: 'birdnet_v2.4' | 'birdnet_v3.0';
   precision?: string;
+  lang?: string;
   /** calibrate: settings for this run (target_precision, min_judged, ...). */
   calibration?: Record<string, unknown>;
   /** activity_run: which tab (daily, heatmap, richness), the species and the options. */
@@ -67,6 +69,19 @@ export interface JobSpec {
   label?: Record<string, unknown>;
   /** train_* jobs (Workflow C): folders, model name, training options, overwrite, test clips, recreate. */
   train?: Record<string, unknown>;
+  /** report: also add the calibrated probabilities (per species) to the report files. */
+  probabilities?: boolean;
+  /** model_input: a CSV of site covariates (a site_id column and one column per covariate) and how the occasions are grouped into seasons. */
+  covariates_file?: string;
+  /** model_input: a CSV of season covariates (a season column and one column per covariate); needs seasons_by year or month. */
+  season_covariates_file?: string;
+  seasons_by?: 'none' | 'year' | 'month';
+  /** calibration_manual: the thresholds typed in by the user (an empty list removes them). */
+  manual?: { scientific_name: string; threshold: number }[];
+  /** birdnet_workers: stop the leftover workers (false only looks for them). */
+  kill?: boolean;
+  /** benchmark: the worker counts to test and the files per run. */
+  bench?: { workers: number[]; n_files: number };
   /** check_deployments: also write a corrected copy of the sheet. */
   fix?: boolean;
 }

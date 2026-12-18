@@ -47,8 +47,12 @@
   const toggleFormat = (name: string, on: boolean) =>
     set('report', 'formats', FORMATS.filter((n) => (n === name ? on : formats.includes(n))));
 
+  const getSource = () => (str('validation', 'source') || 'auto') as 'auto' | 'pool' | 'species_list';
+  const setSource = (v: 'auto' | 'pool' | 'species_list') => set('validation', 'source', v);
   const getDevice = () => (str('birdnet', 'device') || 'CPU') as 'CPU' | 'GPU';
   const setDevice = (v: 'CPU' | 'GPU') => set('birdnet', 'device', v);
+  // the interpreter for the TFLite models: LiteRT, the only one in the bundled engine (shown, not offered)
+  const library = $derived(((get('birdnet', 'library') as string | null) ?? 'litert').toLowerCase());
   const getRecallAudio = () => (str('recall', 'audio') || 'standardized') as 'standardized' | 'filtered';
   const setRecallAudio = (v: 'standardized' | 'filtered') => set('recall', 'audio', v);
 
@@ -158,6 +162,9 @@
         <Pills label={t('settings.device')} bind:value={getDevice, setDevice} options={[
           { value: 'CPU', label: 'CPU' }, { value: 'GPU', label: 'GPU' }]} />
         <span class="muted">{t('settings.deviceHint')}</span>
+        <span class="sub">{t('settings.library')}</span>
+        <span class="muted">{t('settings.libraryHint', { name: library === 'litert' ? 'LiteRT' : library })}</span>
+        {#if library !== 'litert'}<span class="problem">{t('settings.libraryTflite')}</span>{/if}
         <label class="check"><input type="checkbox" checked={Boolean(get('birdnet', 'use_bandpass') ?? true)}
           onchange={(e) => set('birdnet', 'use_bandpass', e.currentTarget.checked)} /> {t('settings.bandpass')}</label>
         <div class="pair">
@@ -191,6 +198,11 @@
       </Card>
 
       <Card title={t('settings.validationMore')} hint={t('settings.validationMoreHint')}>
+        <span class="sub">{t('settings.validationSource')}</span>
+        <Pills label={t('settings.validationSource')} bind:value={getSource, setSource} options={[
+          { value: 'auto', label: t('settings.sourceAuto') }, { value: 'pool', label: t('settings.sourcePool') },
+          { value: 'species_list', label: t('settings.sourceList') }]} />
+        <span class="muted">{t('settings.validationSourceHint')}</span>
         <label class="sub" for="m-bands">{t('settings.bands')}</label>
         <input id="m-bands" class="input" value={csv('validation', 'bands')} placeholder="0.3, 0.4, 0.5, 0.7, 1.0"
           onchange={(e) => setCsv('validation', 'bands', e.currentTarget.value)} />

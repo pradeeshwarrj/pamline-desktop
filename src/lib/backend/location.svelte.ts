@@ -1,6 +1,6 @@
 /**
- * "Species for my study area" (Process step): BirdNET's location model, through
- * pamline's pam_species_list(), gives the species expected at the study sites and
+ * "Species for my study area" (Process step): BirdNET's location model (the
+ * Geomodel V4.0, run by the app itself) gives the species expected at the study sites and
  * time of year. The ticked species are saved as the project's species list
  * (metadata/species_list.csv, processing: species_list_file), and Process keeps only
  * those species.
@@ -8,15 +8,14 @@
 import { runJob, stopJob, failureMessage, type JobEvent } from './tauri';
 import { saveChanges } from './settings.svelte';
 
-/** A location model the card offers: BirdNET Geomodel V4.0 (the default) or the v2.4 model. */
-export type LocationModelId = 'v4.0' | 'v2.4';
+/** The location model the card offers: BirdNET Geomodel V4.0 (the older v2.4 model is no longer offered). */
+export type LocationModelId = 'v4.0';
 
 export interface LocationModelInfo {
   id: LocationModelId;
   label: string;
   ready: boolean;
   mb: number;
-  /** false when the engine cannot run it (v2.4 needs a pamline with pam_species_list) */
   available: boolean;
 }
 
@@ -45,7 +44,7 @@ export interface LocationRow {
   common_name: string | null;
   probability: number;
   n_points: number;
-  /** V4.0 only: the geomodel's id and its own scientific name (the row carries the detection model's) */
+  /** the geomodel's id and its own scientific name (the row carries the detection model's) */
   birdnet_id?: string;
   v4_scientific_name?: string;
 }
@@ -58,10 +57,9 @@ export interface LocationResult {
   mode: 'sites' | 'place';
   model_downloaded: boolean;
   labels_read: boolean;
-  /** v2.4: how many of the listed species the detection model's labels contain */
   n_match: number | null;
   not_in_model: string[];
-  /** V4.0: species the model found, how many of them the detection model cannot detect (left out of the rows),
+  /** species the model found, how many of them the detection model cannot detect (left out of the rows),
    *  and the species of the detection model the geomodel does not know (so a list cannot hold them) */
   n_found?: number;
   n_not_in_model?: number | null;

@@ -23,6 +23,7 @@
 
   let wantHtml = $state(true);
   let wantExcel = $state(true);
+  let wantProbabilities = $state(false);
   const chosen = $derived([wantHtml && 'html', wantExcel && 'excel'].filter(Boolean) as string[]);
 
   const sectionList = $derived(
@@ -98,12 +99,20 @@
             {#if !p.pandoc}<span class="muted">· {t('report.needsPandoc')}</span>{/if}</label>
           <label><input type="checkbox" bind:checked={wantExcel} /> Excel</label>
         </div>
+        <label class="check-line" title={t('report.probHint')}>
+          <input type="checkbox" bind:checked={wantProbabilities} disabled={!p.calibrated?.exists} /> {t('report.probabilities')}
+        </label>
+        <p class="muted">{p.calibrated?.exists ? t('report.probHave', { when: p.calibrated.updated ?? '' }) : t('report.probNone')}</p>
         <p class="muted">{t('report.pdfTip')}</p>
-        <Button variant="primary" size="lg" full onclick={() => writeReport(project.folder, chosen)}
+        <Button variant="primary" size="lg" full onclick={() => writeReport(project.folder, chosen, wantProbabilities && !!p.calibrated?.exists)}
           disabled={writing || !chosen.length}>
           {writing ? t('report.writing') : t('report.create')}
         </Button>
         {#if report.message}<p class="problem">{report.message}</p>{/if}
+        {#if report.probabilities}
+          {#if report.probabilities.added.length}<p class="muted">{t('report.probAdded', { formats: report.probabilities.added.map((f) => fileLabel[f] ?? f).join(', ') })}</p>{/if}
+          {#if report.probabilities.skipped.length}<p class="problem">{t('report.probSkipped', { why: report.probabilities.skipped.join('; ') })}</p>{/if}
+        {/if}
         {#if report.missing.length}
           <p class="problem">{t('report.notWritten', { formats: report.missing.map((f) => fileLabel[f] ?? f).join(', ') })}</p>
         {/if}
@@ -152,6 +161,8 @@
   .checks { display: flex; flex-direction: column; }
   .checks label { display: flex; align-items: center; gap: var(--space-3); min-height: 40px; cursor: pointer; font-size: var(--text-sm); }
   .checks input { width: 18px; height: 18px; margin: 0; }
+  .check-line { display: flex; align-items: center; gap: var(--space-3); min-height: 40px; cursor: pointer; font-size: var(--text-sm); }
+  .check-line input { width: 18px; height: 18px; margin: 0; }
   .files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
   .files li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--soft); }
   .files li.fresh { background: var(--accent-tint); }

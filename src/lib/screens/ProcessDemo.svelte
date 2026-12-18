@@ -18,14 +18,14 @@
     { scientific_name: 'Pycnonotus jocosus', common_name: 'Red-whiskered Bulbul', events: 0.012 }
   ];
   let selected = $state(demo.map((s) => s.scientific_name));
-  const chance = (s: { events: number }) => (s.events < 0.01 ? '<1%' : `${Math.round(s.events * 100)}%`);
+  const chance = (s: { events: number }) => s.events.toFixed(2);
 </script>
 
 <PageHeader stage="process" title={t('process.title')} intro={t('process.intro')} />
 
 <Card title={t('location.title')} hint={t('location.hint')}>
   <p class="found">{t('location.found', { n: demo.length, places: 12 })}</p>
-  <p class="muted">{t('location.estimate')}</p>
+  <p class="muted">{t('location.estimateV4')}</p>
   <SpeciesPicker species={demo} bind:selected showTop={false} warnAbove={Infinity} right={chance} />
   <p class="muted">{t('location.nonSpecies')}</p>
   <div><Button variant="primary">{t('location.use', { n: selected.length })}</Button></div>

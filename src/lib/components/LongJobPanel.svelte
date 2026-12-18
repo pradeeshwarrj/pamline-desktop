@@ -14,12 +14,13 @@
   import { isActive, type LongJobState } from '$lib/backend/longjob.svelte';
   import { t } from '$lib/i18n';
 
-  let { job, kind, onstop, minutesLeft, minutesElapsed }: {
+  let { job, kind, onstop, minutesLeft, minutesElapsed, audioProgress }: {
     job: LongJobState;
     kind: 'detect' | 'filter' | 'standardize' | 'soundscape';
     onstop: () => void;
     minutesLeft: () => number | null;
     minutesElapsed: () => number;
+    audioProgress?: () => { doneH: string; totalH: string; eta: string | null } | null;
   } = $props();
 
   let tick = $state(0); // refreshes the elapsed / time-left text
@@ -36,6 +37,7 @@
     preparing ? (job.prepDone / job.prepTotal) * 100 : job.total ? (finishedFiles / job.total) * 100 : 0
   );
   const left = $derived.by(() => { void tick; return minutesLeft(); });
+  const audio = $derived.by(() => { void tick; return audioProgress ? audioProgress() : null; });
   const elapsed = $derived.by(() => { void tick; return minutesElapsed(); });
 
   const statusText = $derived(
@@ -73,7 +75,9 @@
   </div>
   <ProgressBar percent={percent} label={t('detect.progressLabel')} dim={!active} track="var(--hero-track)" />
   <div class="meta">
-    {#if left !== null && active}<span>{t('detect.left', { n: left })}</span>{/if}
+    {#if audio && active}
+      <span>{audio.eta ? t('detect.audioEta', { done: audio.doneH, total: audio.totalH, eta: audio.eta }) : t('detect.audioOf', { done: audio.doneH, total: audio.totalH })}</span>
+    {:else if left !== null && active}<span>{t('detect.left', { n: left })}</span>{/if}
     {#if job.startedAt}<span>{t('detect.elapsed', { n: elapsed })}</span>{/if}
     {#if job.batches}<span>{t('detect.batch', { n: job.batch, total: job.batches })}</span>{/if}
     {#if job.alreadyDone}<span>{t('detect.alreadyDone', { n: job.alreadyDone })}</span>{/if}

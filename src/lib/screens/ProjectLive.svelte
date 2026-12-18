@@ -20,6 +20,8 @@
   const f = $derived(project.facts);
   // A = detection settings, B = soundscape settings; folders and the sheet are shared
   const isA = $derived(workflow.current === 'A');
+  // Workflow C (training) works on the recordings folder only: no file name pattern, time zone or deployment sheet
+  const isC = $derived(workflow.current === 'C');
 
   // Load the saved values into the form whenever the project facts change.
   $effect(syncDraft);
@@ -117,7 +119,7 @@
   <div class="grid-4">
     <StatTile value={f.n_audio == null ? '–' : f.n_audio.toLocaleString()} label={t('project.recordingsFound')} />
     <StatTile value={sizeLabel} label={t('project.ofAudio')} palette="mint" />
-    <StatTile value={f.n_deployments ?? '–'} label={t('project.deploymentsInSheet')} palette="lavender" />
+    {#if !isC}<StatTile value={f.n_deployments ?? '–'} label={t('project.deploymentsInSheet')} palette="lavender" />{/if}
     {#if isA}<StatTile value={f.n_labels ?? '–'} label={t('settings.speciesInModel')} palette="peach" />{/if}
   </div>
 
@@ -128,7 +130,7 @@
           oninput={(e) => set('paths', 'audio_standardized', e.currentTarget.value)} />
         <Button onclick={chooseRecordings}>{t('common.browse')}</Button>
       </div>
-      {#if ex}
+      {#if ex && !isC}
         <div class="chips">
           <Badge>{ex.file}</Badge>
           {#if ex.valid}
@@ -142,6 +144,7 @@
           <Badge palette="peach">{t('settings.unreadableNames', { n: f.n_unreadable_names, of: ex.sample_size })}</Badge>
         {/if}
       {/if}
+      {#if !isC}
       <label class="sub" for="s-pat">{t('settings.pattern')}</label>
       <input id="s-pat" class="input mono" spellcheck="false" value={patternText}
         oninput={(e) => set('filenames', 'pattern', e.currentTarget.value)} />
@@ -155,8 +158,10 @@
       <label class="sub" for="s-tz">{t('settings.timezone')}</label>
       <TimeZoneBox id="s-tz" value={str('filenames', 'timezone')} placeholder="Asia/Kolkata"
         onset={(zone) => set('filenames', 'timezone', zone)} />
+      {/if}
     </Card>
 
+    {#if !isC}
     <Card title={t('project.sheet')} hint={t('project.sheetHint')} labelFor="s-sheet">
       <div class="row">
         <input id="s-sheet" class="input" value={str('paths', 'deployment_sheet')}
@@ -169,6 +174,7 @@
         <Badge palette="peach">{t('settings.sheetMissing')}</Badge>
       {/if}
     </Card>
+    {/if}
 
     {#if isA}
     <ModelCard />
@@ -260,7 +266,7 @@
         </div>
       </div>
     </Card>
-    {:else}
+    {:else if workflow.current === 'B'}
     <Card title={t('settings.soundscape')} hint={t('settings.soundscapeHint')}>
       <label class="check"><input type="checkbox" checked={Boolean(get('soundscape', 'enabled'))}
         onchange={(e) => set('soundscape', 'enabled', e.currentTarget.checked)} /> {t('settings.soundscapeOn')}</label>
@@ -338,7 +344,7 @@
     {/if}
   </div>
 
-  <MoreSettings detection={isA} />
+  {#if !isC}<MoreSettings detection={isA} />{/if}
 
   <SaveBar />
 {/if}

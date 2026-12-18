@@ -7,6 +7,8 @@
 # birdnet-v2.4 folder is inside). The script then does what the app does:
 # starts a new project, points its settings at the downloaded model, and runs
 # a real Detect on the one recording, all through bridge/run_job.R.
+# The engine has no TensorFlow, so the model runs on LiteRT (birdnet: library:
+# litert), which new projects get by default; the script checks that.
 # ---------------------------------------------------------------------
 args <- commandArgs(trailingOnly = TRUE)
 models_dir <- normalizePath(args[1], winslash = "/", mustWork = TRUE)
@@ -41,6 +43,11 @@ dir.create(project)
 
 r <- run(list(job = "project_create", project = project))
 ok(length(r$of("project_created")) == 1 && identical(r$finished[[1]]$status, "ok"), "new project with the default settings")
+setting <- function(p, section, key) {
+  hit <- Filter(function(s) identical(s$section, section) && identical(s$key, key), p$settings)
+  if (length(hit)) hit[[1]]$value else NULL
+}
+ok(identical(setting(r$of("project")[[1]], "birdnet", "library"), "litert"), "a new project runs BirdNET on LiteRT")
 
 r <- run(list(job = "model_info", project = project))
 info <- r$of("model_info")[[1]]
@@ -69,7 +76,7 @@ writeLines(c(
   "deployment_id,recorder,grid,habitat,deployer,latitude,longitude,deploy_date,deploy_time,retrieve_date,retrieve_time",
   "D1,R1,G0001,forest,test,10,92,01-03-2026,00:00,30-04-2026,23:59"), file.path(project, "metadata", "deployments.csv"))
 
-r <- run(list(job = "detect", project = project, birdnet = list(workers = 1, chunk_size = 1, min_confidence = 0.01)))
+r <- run(list(job = "detect", project = project, birdnet = list(workers = 1, chunk_size = 1, min_confidence = 0.01, library = "litert")))
 cat(tail(r$out, 25), sep = "\n")
 fin <- r$finished[[1]]
 ok(identical(fin$status, "ok"), "Detect with BirdNET's own model finished", if (is.null(fin$message)) "" else fin$message)

@@ -32,6 +32,36 @@ export const samePath = (a: string | null | undefined, b: string | null | undefi
 /** A safe model name: letters, numbers, - _ and . (the bridge checks the same rule). */
 export const validModelName = (name: string) => /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(name.trim());
 
+/** How many times the same classifier is trained ("Runs"): a whole number from 1 to 10. */
+export const clampRepeat = (v: unknown): number => {
+  const n = Math.floor(Number(v));
+  return Number.isFinite(n) ? Math.min(10, Math.max(1, n)) : 1;
+};
+
+/** The names of the models of a repeated training: the name itself for one run, else <name>_run01, <name>_run02, ... (as pamline names them). */
+export const repeatNames = (name: string, n: number): string[] =>
+  n <= 1 ? [name] : Array.from({ length: n }, (_, i) => `${name}_run${String(i + 1).padStart(2, '0')}`);
+
+/** A model name is short enough to add _run01 to it (the model name limit is 64 characters). */
+export const repeatNameFits = (name: string, n: number): boolean => repeatNames(name.trim(), n).every((x) => x.length <= 64);
+
+/** The best run of a repeated training: the finished run with the highest AUPRC (the first of equals), or null. */
+export function bestRun<T extends { status: string; auprc: number | null }>(rows: T[]): T | null {
+  let best: T | null = null;
+  for (const r of rows) {
+    if (r.status !== 'ok' || r.auprc === null || !Number.isFinite(r.auprc)) continue;
+    if (best === null || (best.auprc as number) < r.auprc) best = r;
+  }
+  return best;
+}
+
+/** "0.912 ± 0.008", or "–" when there is no mean; the spread is left out for a single run. */
+export function meanSd(mean: number | null, sd: number | null, digits = 3): string {
+  if (mean === null || Number.isNaN(mean)) return '–';
+  const m = mean.toFixed(digits);
+  return sd === null || Number.isNaN(sd) ? m : `${m} ± ${sd.toFixed(digits)}`;
+}
+
 /** Folder and file name of a model's output prefix (…/models/M1/M1 -> dir …/models/M1, name M1). */
 export function splitOutput(output: string): { dir: string; name: string } {
   const path = output.replace(/\\/g, '/');

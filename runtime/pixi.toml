@@ -13,7 +13,7 @@
 [workspace]
 name = "pamline-runtime"
 channels = ["conda-forge"]
-platforms = ["win-64", "osx-arm64", "osx-64", "linux-64"]
+platforms = ["win-64", "osx-arm64", "linux-64"]
 
 [dependencies]
 # --- R and pamline's imports ---
@@ -47,7 +47,7 @@ python = "3.12.*"
 pip = "*"
 
 [pypi-dependencies]
-birdnet = ">=0.2.16, <0.3"
+birdnet = ">=1.7, <1.8"
 # pamline's maad soundscape engine (soundscape: engine: maad); soundfile and numpy come with birdnet
 scikit-maad = ">=1.5, <2"
 
@@ -61,10 +61,6 @@ r-av = "*"
 c-compiler = "*"
 make = "*"
 pkg-config = "*"       # av is compiled here (no conda-forge build for Apple Silicon)
-[target.osx-64.dependencies]
-r-av = "*"
-c-compiler = "*"
-make = "*"
 [target.linux-64.dependencies]
 r-av = "*"
 c-compiler = "*"

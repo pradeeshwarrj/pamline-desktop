@@ -215,7 +215,9 @@ pd_yaml_apply <- function(lines, changes) {
 #' @param template_lines pamline's config_template.yml, read as lines.
 #' @param root the project folder (absolute).
 #' @param target where the new file will be written.
-pd_new_config_lines <- function(template_lines, root, target, version = "", date = format(Sys.Date())) {
+#' @param library the interpreter for the TFLite models to write as `birdnet: library` (the app passes
+#'   "litert": the bundled engine has no TensorFlow); NULL keeps what the template says.
+pd_new_config_lines <- function(template_lines, root, target, version = "", date = format(Sys.Date()), library = NULL) {
   root <- gsub("\\\\", "/", root)
   pin <- !identical(tolower(pd_derive_root(target)), tolower(normalizePath(root, winslash = "/", mustWork = FALSE)))
   header <- c(
@@ -228,6 +230,7 @@ pd_new_config_lines <- function(template_lines, root, target, version = "", date
     "")
   body <- template_lines
   if (pin) body <- pd_yaml_set(body, "paths", "project_root", root)
+  if (!is.null(library)) body <- pd_yaml_set(body, "birdnet", "library", library)
   c(header, body)
 }
 

@@ -22,6 +22,8 @@ export interface ReportPreview {
   numbers: { effort_hours: number | null; sites: number | null; events: number; species: number };
   sections: Record<'effort' | 'detections' | 'richness' | 'activity' | 'validation' | 'occupancy', boolean>;
   top_species: { species: string; events: number; sites: number }[];
+  /** the table of calibrated probabilities (Calibrate step), when it has been written */
+  calibrated?: { exists: boolean; file: string; updated: string | null; size_kb: number | null };
   files: ReportFile[];
 }
 
@@ -31,6 +33,8 @@ export const report = $state({
   message: '',
   made: [] as string[],
   missing: [] as string[],
+  /** what was done with the calibrated probabilities: the formats that got them, and what could not */
+  probabilities: null as { added: string[]; skipped: string[]; n_species?: number } | null,
   log: [] as string[]
 });
 
@@ -55,19 +59,22 @@ export async function loadReportPreview(project: string) {
   }
 }
 
-export async function writeReport(project: string, formats: string[]) {
+export async function writeReport(project: string, formats: string[], probabilities = false) {
   report.status = 'writing';
   report.message = '';
   report.made = [];
   report.missing = [];
+  report.probabilities = null;
   try {
-    const events = await runJob({ job: 'report', project, formats });
+    const events = await runJob({ job: 'report', project, formats, probabilities });
     const done = events.find((e) => e.type === 'report_done');
     const finished = events.find((e) => e.type === 'finished');
     report.log = events.filter((e) => e.type === 'log' || e.type === 'text').map((e) => String(e.text ?? ''));
     if (done && report.preview) report.preview.files = done.files as ReportFile[];
     report.made = list(done?.made);
     report.missing = list(done?.missing);
+    const pr = done?.probabilities as { added?: unknown; skipped?: unknown; n_species?: number } | null | undefined;
+    report.probabilities = pr ? { added: list(pr.added), skipped: list(pr.skipped), n_species: pr.n_species } : null;
     report.status = 'ready';
     if (finished?.status !== 'ok') report.message = failureMessage(events, 'Writing the report failed.');
   } catch (e) {

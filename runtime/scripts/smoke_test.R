@@ -6,7 +6,8 @@
 #
 # With a custom BirdNET model it also loads the model, and with a
 # recording it runs a real detection through pamline's own BirdNET
-# runner — exactly what the app will do.
+# runner — exactly what the app will do. The engine has no TensorFlow:
+# the TFLite models run on LiteRT (`--library litert`, the app's default).
 # Every check prints OK / FAIL; the summary at the end says what to send back.
 # ---------------------------------------------------------------------
 
@@ -60,21 +61,21 @@ python <- if (is_windows) file.path(prefix, "python.exe") else file.path(prefix,
 record("Python (bundled)", file.exists(python), python)
 
 probe <- c(
-  "import os, sys, time",
-  "os.environ['TF_CPP_MIN_LOG_LEVEL'] = '3'",
+  "import sys, time",
   "from importlib import metadata",
   "t = time.time()",
-  "import tensorflow as tf, birdnet",
+  "import ai_edge_litert, onnxruntime, birdnet",
   "print('PROBE python=' + sys.version.split()[0])",
   "print('PROBE birdnet=' + metadata.version('birdnet'))",
-  "print('PROBE tensorflow=' + tf.__version__)",
+  "print('PROBE ai_edge_litert=' + metadata.version('ai-edge-litert'))",
+  "print('PROBE onnxruntime=' + metadata.version('onnxruntime'))",
   "print('PROBE import_s=%.1f' % (time.time() - t))")
 probe_file <- tempfile(fileext = ".py"); writeLines(probe, probe_file)
 out <- tryCatch(suppressWarnings(system2(python, c("-I", shQuote(probe_file)), stdout = TRUE, stderr = TRUE)),
                 error = function(e) conditionMessage(e))
 kv <- sub("^PROBE ", "", grep("^PROBE ", out, value = TRUE))
-record("BirdNET + TensorFlow import", length(kv) == 4, paste(kv, collapse = "  "))
-if (length(kv) != 4) cat(tail(out, 15), sep = "\n")
+record("BirdNET + LiteRT import", length(kv) == 5, paste(kv, collapse = "  "))
+if (length(kv) != 5) cat(tail(out, 15), sep = "\n")
 
 # --- pamline finds the bundled Python? (after the app's own adjustments) ---
 source(file.path("..", "bridge", "pamline_patches.R"))
@@ -95,7 +96,7 @@ if (length(args) >= 2) {
   model <- normalizePath(args[1], winslash = "/", mustWork = FALSE)
   labels <- normalizePath(args[2], winslash = "/", mustWork = FALSE)
   r <- timed(suppressWarnings(system2(python, c(shQuote(script), "--check",
-    "--model", shQuote(model), "--labels", shQuote(labels)), stdout = TRUE, stderr = TRUE)))
+    "--model", shQuote(model), "--labels", shQuote(labels), "--library", "litert"), stdout = TRUE, stderr = TRUE)))
   line <- grep("^PAMCHECK", r$value, value = TRUE)
   record("custom model loads", length(line) == 1, if (length(line)) sprintf("%s (%.0f s)", line, r$s) else "see output above")
   if (!length(line)) cat(tail(r$value, 15), sep = "\n")
@@ -107,7 +108,7 @@ if (length(args) >= 2) {
     r <- timed(suppressWarnings(system2(python, c(shQuote(script),
       "--files", shQuote(files), "--out", shQuote(out_csv), "--status", shQuote(status_csv),
       "--model", shQuote(model), "--labels", shQuote(labels),
-      "--min-confidence", "0.3", "--n-workers", "1"), stdout = TRUE, stderr = TRUE)))
+      "--min-confidence", "0.3", "--n-workers", "1", "--library", "litert"), stdout = TRUE, stderr = TRUE)))
     det <- if (file.exists(out_csv)) utils::read.csv(out_csv) else NULL
     ok <- !is.null(det)
     detail <- if (ok) {

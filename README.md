@@ -28,7 +28,7 @@ report.
 `Workflow C (Training)`: label sounds on spectrograms, cut them into training
 clips and train your own BirdNET classifier, then use it in Workflow A.
 
-**Version 1.2.0** matches pamline 1.2.0. It adds Workflow C: a Label step to draw
+**Version 1.3.0** matches pamline 1.3.1. It runs detection on BirdNET 1.7 (LiteRT for BirdNET 2.4 and your own classifiers, ONNX Runtime for BirdNET 3.0; no TensorFlow in the engine) and adds the official BirdNET 3.0 model. Version 1.2.0 added Workflow C: a Label step to draw
 and name boxes on spectrograms (or import Raven, Audacity and CSV tables), a
 Clips step that cuts one folder of clips per label, and a Train step that trains
 a classifier with BirdNET-Analyzer 3.0 and shows how well it finds each species.
@@ -50,7 +50,7 @@ BirdNET, ffmpeg and pandoc, so users install nothing else.
 - **Standardization, scan and quality checks** of thousands of recordings, with a
   deployment sheet check that reports problems and can write a corrected copy
 - **Batch BirdNET detection** with progress, stop and resume; BirdNET's global
-  model, BirdNET+ V3.0 (preview) or your own classifier
+  model, the official BirdNET 3.0 or your own classifier
 - **Interactive validation** with the spectrogram (colour schemes, time and
   frequency zoom) and precision by species and confidence
 - **Threshold calibration** from your validation verdicts, one score per species
@@ -69,7 +69,7 @@ BirdNET, ffmpeg and pandoc, so users install nothing else.
 
 | What | Needed | Notes |
 |---|---|---|
-| Operating system | Windows 10 or later, macOS (Apple Silicon or Intel), or Linux | 64-bit |
+| Operating system | Windows 10 or later, macOS (Apple Silicon), or Linux | 64-bit |
 | Disk space | about 6 GB free | the analysis engine takes 4 to 4.5 GB once unpacked |
 | Internet | optional | only to download BirdNET's own model (about 73 MB); everything else works offline |
 | R, Python, ffmpeg | nothing to install | they are inside the installer |
@@ -83,7 +83,6 @@ Download the installer for your system from the
 |---|---|---|
 | Windows | `pamline_<version>_x64-setup.exe` (installs for your user, no administrator needed) | about 1 GB |
 | macOS, Apple Silicon | `pamline_<version>_aarch64.dmg` | about 0.8 GB |
-| macOS, Intel | `pamline_<version>_x64.dmg` | about 0.9 GB |
 | Linux | `.AppImage` (any distribution) or `.deb` (Ubuntu, Debian) | about 1.3 GB |
 
 **The first start sets up the analysis engine.** pamline shows a "Setting up
@@ -181,10 +180,13 @@ On the **Project** step, under **BirdNET model**, choose:
   worldwide. **Download the model** fetches it once (about 73 MB, from
   [zenodo.org](https://zenodo.org/records/15050749)); it is then shared by all
   your projects, and you can pick the language of the species names.
-- **BirdNET+ V3.0 (preview):** the developer preview of BirdNET's next model
-  (global, about 11,000 species). You pick a precision, the download shows a
-  progress bar and resumes if the connection drops, and the file is checked
-  against pamline's checksum. It runs as a custom classifier.
+- **BirdNET 3.0:** the official BirdNET 3.0 (global, 11,725 classes, Apache-2.0,
+  species names in 29 languages). You pick a precision (FP32, about 540 MB and
+  recommended, or FP16, about 270 MB, a smaller download that usually runs slower on CPUs) and a language; BirdNET's Python package
+  downloads it once, with a progress bar (over several connections at once, and a stopped download resumes), and it is shared by all your projects.
+  It is a different model from v2.4, not an update: its species and scores
+  differ, so species lists, thresholds and calibrations made with v2.4 have to
+  be redone when you switch.
 - **My own classifier:** a `.tflite` classifier trained with BirdNET-Analyzer,
   with its `_Labels.txt` beside it.
 
@@ -196,18 +198,14 @@ Please cite Kahl et al. (2021), see
 ## Species for my study area
 
 On the **Process** step, the card **Species for my study area** lists the species
-that can occur where you recorded, so that Process can keep only those. First
-choose a location model:
-
-- **BirdNET Geomodel V4.0 (recommended):** BirdNET's newest location model
-  (17,612 species, Apache-2.0). Its score says how often a species is
-  encountered, so the list is shorter and fits small islands and remote places
-  better; 0.1 is the line BirdNET recommends. About 36 MB from github.com.
-- **BirdNET v2.4 (older):** the location model of the BirdNET Analyzer (birds
-  only; its default is 0.03). About 46 MB from zenodo.org.
-
-Each has its own **Download the location model** button (a progress bar, Cancel,
-and it resumes if the connection drops). Then choose the place (your deployment
+that can occur where you recorded, so that Process can keep only those. It uses
+the **BirdNET Geomodel V4.0**, BirdNET's newest location model (17,612 species,
+Apache-2.0). Its score says how often a species is encountered, so the list is
+shorter and fits small islands and remote places better; 0.1 is the line BirdNET
+recommends. (The older v2.4 location model was removed in version 1.3.0: it needs
+TensorFlow, which the engine no longer contains.) The model is about 36 MB from
+github.com; the **Download the location model** button has a progress bar and
+Cancel, and it resumes if the connection drops. Then choose the place (your deployment
 sites, or a typed latitude and longitude) and the months, press **Find species**,
 untick the species you know do not occur and press **Use as species list**. The
 list is saved in `metadata/species_list.csv` (`species_list.json` records how it
@@ -282,8 +280,9 @@ well, inside the open project (everything goes to `<project>/training/`):
 | Prepared recordings of the Label step (clear them there) | `%APPDATA%\org.pamline.desktop\label_cache` | `~/Library/Application Support/org.pamline.desktop/label_cache` | `~/.local/share/org.pamline.desktop/label_cache` |
 | Your project, results and settings | the project folder you chose | | |
 
-The models folder has one subfolder per model (`birdnet-v2.4`, `birdnet-v3.0`,
-`birdnet-geo` for the v2.4 location model and `birdnet-geomodel-v4.0`).
+The models folder has one subfolder per model (`birdnet-v2.4`, `birdnet-3.0`,
+and `birdnet-geomodel-v4.0` for the location model; a `birdnet-geo` folder from
+version 1.2.0 or earlier is no longer used and can be deleted).
 
 Uninstalling the app does not remove the analysis engine; delete the `runtime`
 folder above to get the space back.
@@ -413,7 +412,7 @@ you use pamline Desktop in your work (this is the same text that
 `citation("pamline")` prints in R):
 
 > Pradeeshwar, R. J. and Babu, S. (2026). *pamline: End-to-End
-> Passive Acoustic Monitoring Workflow*. R package version 1.2.0.
+> Passive Acoustic Monitoring Workflow*. R package version 1.3.0.
 > <https://pradeeshwarrj.github.io/pamline/>
 
 If you ran the BirdNET detection step, please also cite BirdNET:
@@ -430,7 +429,7 @@ format and checksums in `species_list.json`.
 To cite the app itself, use the "Cite this repository" button on GitHub (it reads
 [`CITATION.cff`](CITATION.cff)), or:
 
-> Pradeeshwar, R. J. and Babu, S. (2026). *pamline Desktop* (version 1.2.0)
+> Pradeeshwar, R. J. and Babu, S. (2026). *pamline Desktop* (version 1.3.0)
 > [Computer software]. <https://github.com/pradeeshwarrj/pamline-desktop>
 
 In your methods, please also name the versions you used (**Save diagnostics**
@@ -441,11 +440,11 @@ writes all versions to one file).
 pamline Desktop is released under the MIT license (see [`LICENSE`](LICENSE)).
 
 - pamline, the R package: MIT.
-- BirdNET's detection models and its v2.4 location model: CC BY-NC-SA 4.0
-  (non-commercial). BirdNET+ Geomodel V4.0: Apache-2.0, used under BirdNET's
+- BirdNET's v2.4 detection model: CC BY-NC-SA 4.0
+  (non-commercial). BirdNET 3.0 and BirdNET+ Geomodel V4.0: Apache-2.0, the Geomodel used under BirdNET's
   acceptable use policy. All are downloaded by the user, not shipped in the
   installer.
-- R, Python, TensorFlow, ffmpeg, pandoc and the other packages in the engine keep
+- R, Python, LiteRT, ONNX Runtime, ffmpeg, pandoc and the other packages in the engine keep
   their own licenses; see `THIRD-PARTY-NOTICES.md`.
 
 ## Code signing policy

@@ -13,7 +13,6 @@ const REPO = 'pradeeshwarrj/pamline-desktop';
 const FILES = {
   windows: /x64-setup\.exe$/i,
   'mac-arm': /aarch64\.dmg$/i,
-  'mac-intel': /x64\.dmg$/i,
   appimage: /\.AppImage$/i,
   deb: /\.deb$/i
 };

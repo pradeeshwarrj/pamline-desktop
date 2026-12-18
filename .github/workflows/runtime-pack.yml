@@ -31,7 +31,6 @@ jobs:
         include:
           - { name: Windows, os: windows-latest, platform: win-64 }
           - { name: macOS (Apple Silicon), os: macos-15, platform: osx-arm64 }
-          - { name: macOS (Intel), os: macos-15-intel, platform: osx-64 }
           - { name: Linux, os: ubuntu-latest, platform: linux-64 }
     defaults:
       run:

@@ -129,6 +129,10 @@ ok(identical(parse(pin)$paths$project_root, gsub("\\\\", "/", normalizePath(proj
 ok(identical(pd_derive_root(file.path(proj, "config", "x.yml")), gsub("\\\\", "/", normalizePath(proj, winslash = "/", mustWork = FALSE))) ||
      identical(tolower(pd_derive_root(file.path(proj, "config", "x.yml"))), tolower(normalizePath(proj, winslash = "/", mustWork = FALSE))),
    "root derived from config/ folder")
+lite <- pd_new_config_lines(tpl_lines, proj, file.path(proj, "config", "config.yml"), library = "litert")
+ok(identical(parse(lite)$birdnet$library, "litert") && identical(parse(lite)$birdnet$min_confidence, parse(tpl_lines)$birdnet$min_confidence),
+   "new file: the app's interpreter (LiteRT) is written, the other birdnet settings stay")
+ok(sum(grepl("^  library:", lite)) == 1, "new file: the interpreter line is set once (replaced when the template has it, added when not)")
 f <- tempfile(fileext = ".yml"); pd_write_lines(std, f)
 ok(identical(readLines(f, warn = FALSE), std) && !any(readBin(f, "raw", file.size(f)) == as.raw(13)), "written with plain line endings, read back unchanged")
 
@@ -207,4 +211,9 @@ ok(grepl("empty", pd_pattern_problem("")) && grepl("empty", pd_pattern_problem(N
 ok(grepl("not a valid regular expression", pd_pattern_problem("^(?<grid>G\\d{4}")), "a pattern that does not compile is refused")
 msg <- pd_pattern_problem("^(?<grid>G\\d{4})_\\d{8}\\.wav$")
 ok(grepl("date", msg) && grepl("time", msg) && !grepl("grid,", msg), "a pattern without the date and time groups says which are missing")
+# the validation draw source: a commented template line is not a value; setting it writes a real one
+src_text <- c("validation:", "  reviewer: RJ", "  # source: \"auto\"                   # which events a round draws from", "report:", "  title: T")
+out <- pd_yaml_set(src_text, "validation", "source", "pool")
+ok(identical(parse(out)$validation$source, "pool") && identical(parse(out)$validation$reviewer, "RJ") && identical(parse(out)$report$title, "T"),
+   "the validation source is set without touching the other keys")
 cat("all config editor tests passed\n")

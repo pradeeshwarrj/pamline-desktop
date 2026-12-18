@@ -1,6 +1,6 @@
 {
   "name": "pamline-desktop",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Desktop app for the pamline R package for passive acoustic monitoring workflow",
   "type": "module",
   "scripts": {
@@ -11,6 +11,8 @@
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
     "test:table": "node scripts/test-table.ts",
+    "test:eta": "node scripts/test-eta.ts",
+    "test:bench": "node scripts/test-bench.ts",
     "test:validate": "node scripts/test-validate-species.ts",
     "test:recall": "node scripts/test-recall.ts",
     "test:clips": "node scripts/test-clips.ts",

@@ -10,7 +10,7 @@ on:
 
 env:
   # the pamline release the app is built for; change it together with runtime/scripts/install_r_extras.R
-  PAMLINE_TAG: v1.2.0
+  PAMLINE_TAG: v1.3.0
 
 jobs:
   tests:

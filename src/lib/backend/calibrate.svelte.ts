@@ -13,6 +13,11 @@ export interface CalSettings {
   own_max_p: number;
   score_scale: 'logit' | 'raw';
   pooled_fallback: boolean;
+  /** logistic: a target precision for each species; plateau: no target (pamline's pam_species_thresholds) */
+  method: 'logistic' | 'plateau';
+  /** plateau: how far below its own best precision a species may fall, and the share of its events that must lie in reviewed bands */
+  tolerance: number;
+  min_coverage: number;
 }
 
 export interface CalReviewSpecies {
@@ -29,7 +34,8 @@ export interface CalThreshold {
   threshold: number;
   ci_low: number | null;
   ci_high: number | null;
-  method: 'logistic' | 'pooled' | 'default' | string;
+  method: 'logistic' | 'pooled' | 'plateau' | 'manual' | 'default' | string;
+  coverage?: number | null;
   p_at_threshold: number | null;
   precision_est: number | null;
   n_events_kept: number | null;
@@ -52,12 +58,18 @@ export interface CalInfo {
   review: { n_judged: number; n_unsure: number; n_species: number; n_ready: number; species: CalReviewSpecies[] };
   thresholds: CalThreshold[];
   species_file: string;
+  /** thresholds typed in by the user; they replace a species' estimate in the table and in the file Process reads */
+  manual: { scientific_name: string; threshold: number }[];
   applied: boolean;
   default_confidence: number;
 }
 
+/** The calibrated probability added to each detection (pam_calibrated_probability). */
+export interface ProbabilityInfo { file: string; n: number; n_with: number; n_own: number; n_pooled: number; n_none: number; mean_p: number | null }
+
 export const calibration = $state({
-  status: 'idle' as 'idle' | 'loading' | 'running' | 'applying' | 'done' | 'failed',
+  status: 'idle' as 'idle' | 'loading' | 'running' | 'applying' | 'probabilities' | 'done' | 'failed',
+  probabilities: null as ProbabilityInfo | null,
   info: null as CalInfo | null,
   message: '',
   log: [] as string[]
@@ -85,7 +97,7 @@ async function absorb(events: JobEvent[], fallback: string) {
 
 /** Show what has been reviewed and the result of an earlier calibration (fast). */
 export async function loadCalibration(project: string, settings?: Partial<CalSettings>) {
-  if (!project || calibration.status === 'running' || calibration.status === 'applying') return;
+  if (!project || calibration.status === 'running' || calibration.status === 'applying' || calibration.status === 'probabilities') return;
   calibration.status = 'loading';
   try {
     await absorb(await runJob({ job: 'calibration_results', project, calibration: settings }), 'Could not read the calibration.');
@@ -113,6 +125,42 @@ export async function applyCalibration(project: string) {
   calibration.message = '';
   try {
     await absorb(await runJob({ job: 'calibration_apply', project }), 'The thresholds could not be applied.');
+  } catch (e) {
+    calibration.status = 'failed';
+    calibration.message = String(e);
+  }
+}
+
+/** Save the thresholds typed in by the user (an empty list removes them). Returns an error message, or ''. */
+export async function saveManualThresholds(project: string, rows: { scientific_name: string; threshold: number }[]): Promise<string> {
+  try {
+    const events = await runJob({ job: 'calibration_manual', project, manual: rows });
+    const found = events.find((e) => e.type === 'calibration');
+    const finished = events.find((e) => e.type === 'finished');
+    if (found) calibration.info = found as unknown as CalInfo;
+    return finished?.status === 'ok' ? '' : failureMessage(events, 'The thresholds could not be saved.');
+  } catch (e) {
+    return String(e);
+  }
+}
+
+/** Add a calibrated probability to every cleaned detection and write the table next to the reviews. */
+export async function addProbabilities(project: string) {
+  calibration.status = 'probabilities';
+  calibration.message = '';
+  calibration.probabilities = null;
+  try {
+    const events = await runJob({ job: 'calibration_probabilities', project });
+    const found = events.find((e) => e.type === 'calibration_probabilities');
+    const finished = events.find((e) => e.type === 'finished');
+    calibration.log = events.filter((e) => e.type === 'log' || e.type === 'text').map((e) => String(e.text ?? ''));
+    if (found && finished?.status === 'ok') {
+      calibration.probabilities = found as unknown as ProbabilityInfo;
+      calibration.status = 'done';
+    } else {
+      calibration.status = 'failed';
+      calibration.message = failureMessage(events, 'The probabilities could not be added.');
+    }
   } catch (e) {
     calibration.status = 'failed';
     calibration.message = String(e);

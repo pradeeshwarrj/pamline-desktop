@@ -1,8 +1,8 @@
 # ---------------------------------------------------------------------
 # Helpers for the "Species for my study area" card (Process step).
 #
-# The species list itself is made by pamline::pam_species_list() (BirdNET's
-# location model). These functions are the small pieces around it, kept apart
+# The species list itself is made by the app (bridge/geomodel_v4.py, the BirdNET+
+# Geomodel V4.0). These functions are the small pieces around it, kept apart
 # from run_job.R so they can be tested without the app:
 #   loc_months_of_range()  months covered by processing.date_range
 #   loc_places()           the deployment places (rounded, no repeats)

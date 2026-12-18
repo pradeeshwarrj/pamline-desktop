@@ -8,10 +8,13 @@
   import Pills from '$lib/components/Pills.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import LongJobPanel from '$lib/components/LongJobPanel.svelte';
+  import BenchmarkCard from '$lib/components/BenchmarkCard.svelte';
+  import WorkersCleanup from '$lib/components/WorkersCleanup.svelte';
+  import { benchJob } from '$lib/backend/benchmark.svelte';
   import { runtimeInfo, type RuntimeInfo } from '$lib/backend/tauri';
   import { project, refreshProject } from '$lib/backend/project.svelte';
   import {
-    detectJob, startDetect, stopDetect, isActive, minutesLeft, minutesElapsed
+    detectJob, startDetect, stopDetect, isActive, minutesLeft, minutesElapsed, audioProgress
   } from '$lib/backend/detect.svelte';
   import { filterJob } from '$lib/backend/filter.svelte';
   import { stdJob } from '$lib/backend/standardize.svelte';
@@ -37,11 +40,15 @@
       .sort((a, b) => a - b)
   );
   let workers = $state(0);
+  // the speed test may find a count that is not one of the usual choices; it is shown as a choice too
+  const choicesWithPick = $derived(workerChoices.includes(workers) || !workers ? workerChoices : [...workerChoices, workers].sort((a, b) => a - b));
   $effect(() => {
     if (!workers && workerChoices.length) {
-      const fromConfig = facts?.workers ?? Math.max(1, Math.floor(physical / 2));
-      workers = workerChoices.reduce((best, n) =>
-        Math.abs(n - fromConfig) < Math.abs(best - fromConfig) ? n : best, workerChoices[0]);
+      const fromConfig = facts?.workers ?? Math.min(12, Math.max(1, Math.floor(physical / 2)));
+      // a number saved in the settings file (for example from the speed test) is kept as it is; else the nearest usual choice
+      workers = facts?.workers
+        ? facts.workers
+        : workerChoices.reduce((best, n) => Math.abs(n - fromConfig) < Math.abs(best - fromConfig) ? n : best, workerChoices[0]);
     }
   });
 
@@ -78,7 +85,7 @@
         <div class="field">
           <span class="label">{t('project.workers')}</span>
           <Pills label={t('project.workers')} bind:value={workers}
-            options={workerChoices.map((n) => ({ value: n, label: String(n) }))} />
+            options={choicesWithPick.map((n) => ({ value: n, label: String(n) }))} />
           <span class="muted">{t('project.workersHint', { n: physical })}</span>
         </div>
         <div class="field">
@@ -101,8 +108,14 @@
     </Card>
   {/if}
 
+  {#if !active}
+    <BenchmarkCard project={project.folder} defaultWorkers={Math.min(12, Math.max(1, Math.floor(physical / 2)))} {logical}
+      disabled={!canStart} onuse={(n) => (workers = n)} />
+    <WorkersCleanup project={project.folder} disabled={isActive(benchJob.status)} />
+  {/if}
+
   {#if detectJob.status !== 'idle'}
-    <LongJobPanel job={detectJob} kind="detect" onstop={stopDetect} {minutesLeft} {minutesElapsed} />
+    <LongJobPanel job={detectJob} kind="detect" onstop={stopDetect} {minutesLeft} {minutesElapsed} {audioProgress} />
   {/if}
 {/if}
 

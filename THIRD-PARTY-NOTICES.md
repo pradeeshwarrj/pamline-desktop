@@ -14,7 +14,8 @@ the projects' own pages are the authority.
 | [R](https://www.r-project.org/) and its packages | Runs pamline | GPL-2 or GPL-3 (R); each package has its own |
 | [Python](https://www.python.org/) | Runs BirdNET | Python Software Foundation License |
 | [birdnet](https://github.com/birdnet-team/birdnet) | Runs the BirdNET detector | MIT |
-| [TensorFlow](https://www.tensorflow.org/) | Runs BirdNET models | Apache-2.0 |
+| [LiteRT (ai-edge-litert)](https://github.com/google-ai-edge/LiteRT) | Runs BirdNET's TFLite models | Apache-2.0 |
+| [ONNX Runtime](https://onnxruntime.ai/) | Installed with the BirdNET Python package | MIT |
 | [FFmpeg](https://ffmpeg.org/) | Reads and converts audio | LGPL-2.1 or GPL, depending on the build |
 | [pandoc](https://pandoc.org/) | Writes HTML reports | GPL-2.0 or later |
 | [Tauri](https://tauri.app/) | The app window | MIT or Apache-2.0 |
@@ -30,7 +31,6 @@ not link to them. Their source code is available from the projects above.
 | Part | License |
 |---|---|
 | BirdNET's global model files, downloaded by the user from [Zenodo](https://zenodo.org/records/15050749) when they ask for it | CC BY-NC-SA 4.0 (non-commercial) |
-| BirdNET's v2.4 location model, downloaded by the user from [Zenodo](https://zenodo.org/records/15050749) when they ask for it | CC BY-NC-SA 4.0 (non-commercial) |
 | [BirdNET+ Geomodel V4.0](https://github.com/birdnet-team/geomodel/releases/tag/v4.0) model files, downloaded by the user from GitHub when they ask for it | Apache-2.0, with BirdNET's acceptable use policy (guidance on responsible use; it asks to cite BirdNET, to report the model version and format, and not to use the BirdNET name to suggest endorsement) |
 | Classifiers the user trains or supplies | The user's own terms |
 
