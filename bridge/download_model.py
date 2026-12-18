@@ -26,6 +26,7 @@ until the download is complete and checked; an interrupted run leaves the
 previous model (if any) untouched.
 """
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -39,6 +40,7 @@ from pathlib import Path
 
 URL = "https://zenodo.org/records/15050749/files/BirdNET_v2.4_tflite.zip"
 ZIP_SIZE = 76_822_925          # size of the zip (for progress when the server does not say)
+ZIP_SHA256 = "31377e128d86fe7b65fa91b206b8804bad1cd934e624bbe6e7c1788170c95e57"  # SHA-256 of that zip; a download that differs is not used
 MODEL_FILE = "audio-model.tflite"
 MODEL_SIZE = 51_726_412        # size of the model inside it (FP32)
 LICENSE = "CC BY-NC-SA 4.0 (non-commercial use; research and education count)"
@@ -92,6 +94,21 @@ def download_with_retries(url, target, expected, attempts=4, pause=5, sleep=time
         sleep(pause * attempt)
 
 
+def sha256_of(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def check_zip(zip_path, expected_sha256):
+    """Stop unless the zip is exactly the one published (an empty checksum skips the check, for tests)."""
+    if expected_sha256 and sha256_of(zip_path).lower() != expected_sha256.lower():
+        raise ValueError("The downloaded model does not match its published checksum and was not used. "
+                         "Try again; if this keeps happening, the download is being changed on the way.")
+
+
 def find_member(names, basename):
     hits = [n for n in names if n.rstrip("/").split("/")[-1] == basename]
     return hits[0] if hits else None
@@ -133,6 +150,7 @@ def main():
     ap.add_argument("--dest", required=True, help="folder to put the model in")
     ap.add_argument("--url", default=URL)
     ap.add_argument("--zip-size", type=int, default=ZIP_SIZE)
+    ap.add_argument("--zip-sha256", default=ZIP_SHA256)
     ap.add_argument("--model-size", type=int, default=MODEL_SIZE)
     ap.add_argument("--force", action="store_true", help="download again even if the model is already there")
     args = ap.parse_args()
@@ -166,6 +184,7 @@ def main():
                         f"(a firewall or proxy may be blocking zenodo.org) and try again.")
         emit(type="download", phase="extract")
         try:
+            check_zip(zip_path, args.zip_sha256)
             languages = unpack(zip_path, work / "model", args.model_size)
         except (ValueError, OSError, zipfile.BadZipFile) as e:
             return fail(str(e))

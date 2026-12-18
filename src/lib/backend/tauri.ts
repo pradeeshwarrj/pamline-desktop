@@ -113,25 +113,30 @@ export function onJobEvent(handler: (id: string, event: JobEvent) => void): Prom
   );
 }
 
+/*
+ * File dialogs run on the Rust side (src-tauri/src/scope.rs), so the app knows which
+ * files and folders the user chose; its own commands accept only those and the open project.
+ */
+
 /** Ask the user for a folder. Returns null if they cancel. */
-export async function pickFolder(title: string): Promise<string | null> {
-  const { open } = await import('@tauri-apps/plugin-dialog');
-  const picked = await open({ directory: true, multiple: false, title });
-  return typeof picked === 'string' ? picked : null;
+export function pickFolder(title: string): Promise<string | null> {
+  return invoke<string | null>('pick_folder', { title });
 }
 
 /** Ask the user for a file. `extensions` like ['csv', 'xlsx']. Returns null if they cancel. */
 export async function pickFile(title: string, name: string, extensions: string[]): Promise<string | null> {
-  const { open } = await import('@tauri-apps/plugin-dialog');
-  const picked = await open({ directory: false, multiple: false, title, filters: [{ name, extensions }] });
-  return typeof picked === 'string' ? picked : null;
+  const picked = await invoke<string[]>('pick_files', { title, filterName: name, extensions, multiple: false });
+  return picked[0] ?? null;
+}
+
+/** Ask the user for several files. Returns an empty list if they cancel. */
+export function pickFiles(title: string, name: string, extensions: string[]): Promise<string[]> {
+  return invoke<string[]>('pick_files', { title, filterName: name, extensions, multiple: true });
 }
 
 /** Ask where to save a file. `extensions` like ['yml']. Returns null if they cancel. */
-export async function pickSavePath(title: string, defaultPath: string, name: string, extensions: string[]): Promise<string | null> {
-  const { save } = await import('@tauri-apps/plugin-dialog');
-  const picked = await save({ title, defaultPath, filters: [{ name, extensions }] });
-  return typeof picked === 'string' ? picked : null;
+export function pickSavePath(title: string, defaultPath: string, name: string, extensions: string[]): Promise<string | null> {
+  return invoke<string | null>('pick_save_path', { title, defaultPath, filterName: name, extensions });
 }
 
 /** Free space (GB) on the drive holding `path` (or its nearest existing parent); null if unknown. */

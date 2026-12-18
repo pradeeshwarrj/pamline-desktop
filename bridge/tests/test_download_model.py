@@ -56,3 +56,21 @@ except urllib.error.URLError:
     assert len(calls) == 3 and waits == [5, 10]
 
 print("all download retry tests passed")
+
+# the zip is used only if its checksum is the published one
+import tempfile  # noqa: E402
+with tempfile.TemporaryDirectory() as d:
+    z = os.path.join(d, "m.zip")
+    with open(z, "wb") as f:
+        f.write(b"model")
+    other = "0" * 64
+    dm.check_zip(z, dm.sha256_of(z))                 # the right one passes
+    dm.check_zip(z, "")                              # no checksum: not checked
+    try:
+        dm.check_zip(z, other)
+        raise SystemExit("a different checksum should be refused")
+    except ValueError as e:
+        assert "checksum" in str(e)
+assert len(dm.ZIP_SHA256) == 64 and all(c in "0123456789abcdef" for c in dm.ZIP_SHA256), "ZIP_SHA256 must be a SHA-256"
+
+print("checksum tests passed")

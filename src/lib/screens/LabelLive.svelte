@@ -12,7 +12,7 @@
   import SpeciesCombobox from '$lib/components/SpeciesCombobox.svelte';
   import { clips, clipsBusy, loadLabelState, importTable, exportTable, type ImportReport } from '$lib/backend/clips.svelte';
   import { commonName, scientificName } from '$lib/recallLogic';
-  import { pickFile, pickFolder, showFolder } from '$lib/backend/tauri';
+  import { pickFile, pickFiles, pickFolder, showFolder } from '$lib/backend/tauri';
   import { project, refreshProject } from '$lib/backend/project.svelte';
   import {
     label, openLabel, addPaths, setFields, setTextSetting, flushSaves, removeRecording, setDone, selectRecording, setSetting, numSetting, prepare, prepareNext,
@@ -126,10 +126,8 @@
   });
 
   async function addFiles() {
-    const { open } = await import('@tauri-apps/plugin-dialog');
-    const picked = await open({ multiple: true, directory: false, title: t('training.label.pickFiles'), filters: [{ name: t('training.label.audioFiles'), extensions: AUDIO_EXTENSIONS }] });
-    if (Array.isArray(picked)) await addPaths(picked);
-    else if (typeof picked === 'string') await addPaths([picked]);
+    const picked = await pickFiles(t('training.label.pickFiles'), t('training.label.audioFiles'), AUDIO_EXTENSIONS);
+    if (picked.length) await addPaths(picked);
   }
   async function addFolder() {
     const p = await pickFolder(t('training.label.pickFolder'));

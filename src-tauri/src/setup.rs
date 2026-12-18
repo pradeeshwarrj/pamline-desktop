@@ -191,12 +191,20 @@ fn run_setup(app: &AppHandle, p: &Pack, t0: Instant) -> Result<(), String> {
     std::fs::write(target.join("ready.json"), ready.to_string()).map_err(|e| e.to_string())?;
     if let Ok(entries) = std::fs::read_dir(&root) {
         for e in entries.flatten() {
-            if e.path() != target && e.path().is_dir() && e.file_name().to_string_lossy().starts_with("rt-") {
+            if e.path() != target && is_old_runtime(&e.path()) {
                 let _ = std::fs::remove_dir_all(e.path());
             }
         }
     }
     Ok(())
+}
+
+/// A runtime folder this app unpacked earlier: a real folder (not a link) named rt-...
+/// that holds the unpacked environment or the ready mark. Anything else is left alone.
+fn is_old_runtime(path: &Path) -> bool {
+    let is_real_dir = std::fs::symlink_metadata(path).map(|m| m.is_dir()).unwrap_or(false);
+    let named = path.file_name().map(|n| n.to_string_lossy().starts_with("rt-")).unwrap_or(false);
+    is_real_dir && named && (path.join("ready.json").is_file() || path.join("env").is_dir())
 }
 
 /// The unpacker, ready to run. On macOS and Linux a bundled file can lose its
@@ -290,6 +298,22 @@ fn add_r_extras(prefix: &Path, archive: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_old_runtimes_are_cleaned_up() {
+        let tmp = std::env::temp_dir().join(format!("pf-cleanup-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("rt-old").join("env")).unwrap();
+        std::fs::create_dir_all(tmp.join("rt-half")).unwrap();
+        std::fs::write(tmp.join("rt-half").join("ready.json"), "{}").unwrap();
+        std::fs::create_dir_all(tmp.join("rt-notes")).unwrap();
+        std::fs::create_dir_all(tmp.join("models").join("env")).unwrap();
+        assert!(is_old_runtime(&tmp.join("rt-old")));
+        assert!(is_old_runtime(&tmp.join("rt-half")));
+        assert!(!is_old_runtime(&tmp.join("rt-notes")), "a folder that is not a runtime stays");
+        assert!(!is_old_runtime(&tmp.join("models")));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 
     #[test]
     fn extras_replace_old_copies_in_the_r_library() {

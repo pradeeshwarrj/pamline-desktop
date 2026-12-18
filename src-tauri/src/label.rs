@@ -45,9 +45,23 @@ pub struct Probe {
 #[tauri::command]
 pub async fn label_probe(app: AppHandle, paths: Vec<String>) -> Result<Vec<Probe>, String> {
     let rt = Runtime::locate(&app)?;
-    tauri::async_runtime::spawn_blocking(move || paths.iter().map(|p| probe(&rt, p)).collect())
+    let allowed: Vec<bool> = {
+        let scope = app.state::<crate::scope::Scope>();
+        paths.iter().map(|p| scope.contains(Path::new(p))).collect()
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        paths
+            .iter()
+            .zip(allowed)
+            .map(|(p, ok)| if ok { probe(&rt, p) } else { refused_probe(p) })
+            .collect()
+    })
         .await
         .map_err(|e| e.to_string())
+}
+
+fn refused_probe(path: &str) -> Probe {
+    Probe { path: path.to_string(), ok: false, duration: 0.0, sample_rate: 0, channels: 0, message: Some("not in the open project or a place you chose".into()) }
 }
 
 fn probe(rt: &Runtime, path: &str) -> Probe {
@@ -134,6 +148,7 @@ fn file_stamp(path: &str) -> Result<(u64, u64), String> {
 /// Decode a recording into the cache (once) and say where its samples are.
 #[tauri::command]
 pub async fn label_prepare(app: AppHandle, path: String) -> Result<CacheInfo, String> {
+    app.state::<crate::scope::Scope>().check(Path::new(&path))?;
     let rt = Runtime::locate(&app)?;
     let dir = cache_dir(&app)?;
     tauri::async_runtime::spawn_blocking(move || prepare(&rt, &dir, &path))
@@ -248,9 +263,14 @@ const AUDIO_EXT: &[&str] = &["wav", "flac", "mp3", "ogg", "m4a", "aac", "opus", 
 /// Audio files among dropped or chosen paths: files are kept if they are audio, folders are
 /// searched (with their sub-folders). Sorted by path, at most 5000.
 #[tauri::command]
-pub fn label_list_audio(paths: Vec<String>) -> Vec<String> {
+pub fn label_list_audio(app: AppHandle, paths: Vec<String>) -> Vec<String> {
+    list_audio(&app.state::<crate::scope::Scope>(), paths)
+}
+
+/// The same, with the places the app may read given.
+pub fn list_audio(scope: &crate::scope::Scope, paths: Vec<String>) -> Vec<String> {
     let mut out = Vec::new();
-    for p in paths {
+    for p in paths.into_iter().filter(|p| scope.contains(Path::new(p))) {
         collect_audio(Path::new(&p), 0, &mut out);
     }
     out.sort();
@@ -313,23 +333,34 @@ pub struct LabelProject {
 
 /// The boxes and recordings of a label folder (empty when there is none yet).
 #[tauri::command]
-pub fn label_load(label_dir: String) -> Result<LabelProject, String> {
+pub fn label_load(app: AppHandle, label_dir: String) -> Result<LabelProject, String> {
     let dir = PathBuf::from(&label_dir);
+    let scope = app.state::<crate::scope::Scope>();
+    scope.check(&dir)?;
     let ann = dir.join(ANNOTATIONS_FILE);
     let annotations = if ann.is_file() { read_table(&ann)? } else { Table { columns: COLUMNS.iter().map(|c| c.to_string()).collect(), rows: vec![] } };
     let session = std::fs::read_to_string(dir.join(SESSION_FILE)).map(|t| parse_session(&t)).unwrap_or_default();
+    for r in &session.recordings {
+        scope.allow(Path::new(&r.path)); // recordings listed in the project's own label folder
+    }
     Ok(LabelProject { label_dir, annotations, session, exists: ann.is_file() })
 }
 
 /// Save the boxes (every row, in the given columns) to annotations.csv.
 #[tauri::command]
-pub fn label_save_annotations(label_dir: String, table: Table) -> Result<(), String> {
+pub fn label_save_annotations(app: AppHandle, label_dir: String, table: Table) -> Result<(), String> {
+    app.state::<crate::scope::Scope>().check(Path::new(&label_dir))?;
     write_table(&PathBuf::from(label_dir).join(ANNOTATIONS_FILE), &table)
 }
 
 /// Save the recordings list to session.yml.
 #[tauri::command]
-pub fn label_save_session(label_dir: String, session: Session) -> Result<(), String> {
+pub fn label_save_session(app: AppHandle, label_dir: String, session: Session) -> Result<(), String> {
+    let scope = app.state::<crate::scope::Scope>();
+    scope.check(Path::new(&label_dir))?;
+    if let Some(r) = session.recordings.iter().find(|r| !scope.contains(Path::new(&r.path))) {
+        return Err(format!("not in the open project or a place you chose: {}", r.path));
+    }
     let path = PathBuf::from(label_dir).join(SESSION_FILE);
     atomic_write(&path, session_yaml(&session).as_bytes())
 }
@@ -530,7 +561,11 @@ mod tests {
         for f in ["a.WAV", "b.txt", "sub/c.flac"] {
             std::fs::write(dir.join(f), b"x").unwrap();
         }
-        let found = label_list_audio(vec![dir.display().to_string(), dir.join("b.txt").display().to_string()]);
+        let scope = crate::scope::Scope::default();
+        let outside = list_audio(&scope, vec![dir.display().to_string()]);
+        assert!(outside.is_empty(), "a folder nobody chose is not searched");
+        scope.allow(&dir);
+        let found = list_audio(&scope, vec![dir.display().to_string(), dir.join("b.txt").display().to_string()]);
         let names: Vec<String> = found.iter().map(|p| Path::new(p).file_name().unwrap().to_string_lossy().to_string()).collect();
         assert_eq!(names, vec!["a.WAV", "c.flac"]);
     }

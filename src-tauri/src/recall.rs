@@ -49,13 +49,20 @@ fn check(answer: &RecallAnswer) -> Result<(), String> {
 
 /// Save (or replace) one answer in recall_annotations.csv.
 #[tauri::command]
-pub fn save_recall_annotation(annotations_path: String, answer: RecallAnswer) -> Result<(), String> {
-    let path = PathBuf::from(&annotations_path);
+pub fn save_recall_annotation(app: tauri::AppHandle, annotations_path: String, answer: RecallAnswer) -> Result<(), String> {
+    use tauri::Manager;
+    save_answer(&app.state::<crate::scope::Scope>(), &annotations_path, &answer)
+}
+
+/// The same, with the places the app may write to given.
+pub fn save_answer(scope: &crate::scope::Scope, annotations_path: &str, answer: &RecallAnswer) -> Result<(), String> {
+    let path = PathBuf::from(annotations_path);
     if path.file_name().and_then(|n| n.to_str()) != Some(ANNOTATIONS_FILE) {
         return Err(format!("refusing to write {annotations_path}: not a {ANNOTATIONS_FILE}"));
     }
-    check(&answer)?;
-    upsert_annotation(&path, &answer)
+    scope.check(&path)?;
+    check(answer)?;
+    upsert_annotation(&path, answer)
 }
 
 fn flag(value: bool) -> String {
@@ -181,6 +188,12 @@ mod tests {
     #[test]
     fn refuses_to_write_any_other_file() {
         let (dir, path) = temp_path("c");
+        let scope = crate::scope::Scope::default();
+        let save_recall_annotation = |p: String, a: RecallAnswer| save_answer(&scope, &p, &a);
+        // outside the open project or a chosen place: refused
+        let err = save_recall_annotation(path.to_string_lossy().into(), answer(1, "Aus bus_A", "", false)).unwrap_err();
+        assert!(err.contains("only works with files"), "{err}");
+        scope.allow(&dir);
         let other = dir.join("validation_results.csv");
         let err = save_recall_annotation(other.to_string_lossy().into(), answer(1, "Aus bus_A", "", false)).unwrap_err();
         assert!(err.contains("not a recall_annotations.csv"), "{err}");
