@@ -87,7 +87,7 @@ jobs:
           # the release asset; stop if they differ or GitHub has none.
           want=$(gh api "repos/Quantco/pixi-pack/releases/tags/v$ver" \
                    --jq '.assets[] | select(.name == "${{ matrix.unpack }}") | .digest' | sed 's/^sha256://')
-          have=$( (sha256sum "$PACK/$name" 2>/dev/null || shasum -a 256 "$PACK/$name") | cut -d' ' -f1)
+          have=$( (sha256sum "$PACK/$name" 2>/dev/null || shasum -a 256 "$PACK/$name") | cut -d' ' -f1 | tr -d '\\')
           echo "pixi-unpack sha256: $have (expected $want)"
           if [ -z "$want" ] || [ "$want" != "$have" ]; then
             echo "::error::pixi-unpack does not match the checksum GitHub recorded for it"; exit 1
