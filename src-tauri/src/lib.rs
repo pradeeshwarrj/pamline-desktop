@@ -5,11 +5,13 @@
 //   jobs.rs     starts, follows and stops pamline jobs (via bridge/run_job.R)
 //   validation.rs  saves validation answers, shows clips and spectrograms
 //   recall.rs      saves recall-check annotations (recall_annotations.csv)
+//   scope.rs       which files the window may use (file dialogs, dropped files, project paths)
 
 mod jobs;
 mod label;
 mod recall;
 mod runtime;
+mod scope;
 mod setup;
 mod validation;
 
@@ -21,6 +23,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(jobs::Jobs::default())
+        .manage(scope::Scope::default())
         .invoke_handler(tauri::generate_handler![
             jobs::runtime_info,
             setup::setup_status,
@@ -30,6 +33,9 @@ pub fn run() {
             jobs::stop_job,
             jobs::close_prompt_done,
             jobs::quit_app,
+            scope::pick_folder,
+            scope::pick_files,
+            scope::pick_save_path,
             validation::save_validation_answer,
             validation::allow_media_folder,
             recall::save_recall_annotation,
@@ -43,10 +49,10 @@ pub fn run() {
             label::label_save_annotations,
             label::label_save_session
         ])
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                jobs::on_close_requested(window, api);
-            }
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::CloseRequested { api, .. } => jobs::on_close_requested(window, api),
+            tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => scope::allow_dropped(window, paths),
+            _ => {}
         })
         .build(tauri::generate_context!())
         .expect("error while building pamline")

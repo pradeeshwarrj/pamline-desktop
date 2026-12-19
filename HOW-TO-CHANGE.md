@@ -19,10 +19,12 @@ keep the window open: when you save a file, the app updates by itself.
 | The version number | `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json` (all three), then `CHANGELOG.md` |
 | The settings a new project starts with | not in this app: they are pamline's own `inst/extdata/config_template.yml` |
 | Which settings the screens may change | `EDITABLE` in `bridge/run_job.R` (and the field on the Project screen) |
-| Where BirdNET's global model is downloaded from | the constants at the top of `bridge/download_model.py` |
+| Where BirdNET's global model is downloaded from | the constants at the top of `bridge/download_model.py` (`URL`, sizes and `ZIP_SHA256`) |
 | Which jobs keep the computer awake and ask before closing | `is_long` in `src-tauri/src/jobs.rs` |
 | Where the engine and models are unpacked or kept | `src-tauri/src/setup.rs` |
-| The pamline version inside the app | `PAMLINE_VERSION` in `runtime/scripts/install_r_extras.R` |
+| The pamline version inside the app | `PAMLINE_VERSION` and `PAMLINE_COMMIT` (the commit the tag points to) in `runtime/scripts/install_r_extras.R` |
+| Which files and folders the window may use through the app's own commands | `src-tauri/src/scope.rs` (file dialogs, dropped files, paths the engine reports) |
+| What the window may load (content security policy) | `app.security.csp` in `src-tauri/tauri.conf.json` |
 | What the installer contains, and what it is called | `src-tauri/tauri.release.conf.json` and `.github/workflows/release.yml` |
 | The BirdNET-Analyzer version Workflow C trains with | `TRAIN_PACKAGES` in `bridge/run_job.R` (pamline's training options are written for that version) |
 | The training settings on the Train screen, and their default hints | `MAIN_PARAMS`, `MORE_NUMBERS`, `SWITCHES`, `CHOICES` and `ANALYZER_DEFAULTS` in `src/lib/backend/train.svelte.ts` |

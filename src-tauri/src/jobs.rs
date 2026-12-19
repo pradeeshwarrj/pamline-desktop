@@ -244,7 +244,11 @@ fn forward_line(app: &AppHandle, id: &str, line: &str, stream: &str) {
     }
     if let Some(rest) = line.strip_prefix(EVENT_PREFIX) {
         match serde_json::from_str::<Value>(rest) {
-            Ok(event) => emit(app, id, event),
+            Ok(event) => {
+                // the paths the engine reports for the open project may be used by the window
+                app.state::<crate::scope::Scope>().allow_from_event(&event);
+                emit(app, id, event)
+            }
             Err(_) => emit(app, id, json!({ "type": "text", "stream": stream, "text": line })),
         }
     } else {

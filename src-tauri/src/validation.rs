@@ -25,11 +25,12 @@ pub struct Answer {
 
 /// Save (or replace) one answer in validation_results.csv.
 #[tauri::command]
-pub fn save_validation_answer(results_path: String, answer: Answer) -> Result<(), String> {
+pub fn save_validation_answer(app: AppHandle, results_path: String, answer: Answer) -> Result<(), String> {
     let path = PathBuf::from(&results_path);
     if path.file_name().and_then(|n| n.to_str()) != Some(RESULTS_FILE) {
         return Err(format!("refusing to write {results_path}: not a {RESULTS_FILE}"));
     }
+    app.state::<crate::scope::Scope>().check(&path)?;
     if !matches!(answer.verdict.as_str(), "correct" | "incorrect" | "unsure") {
         return Err(format!("unknown verdict: {}", answer.verdict));
     }
@@ -51,6 +52,7 @@ pub fn allow_media_folder(app: AppHandle, folder: String) -> Result<(), String> 
     if !name.is_some_and(is_media_folder_name) || !dir.is_dir() {
         return Err(format!("not a validation or plots folder: {folder}"));
     }
+    app.state::<crate::scope::Scope>().check(&dir)?;
     app.asset_protocol_scope()
         .allow_directory(&dir, true)
         .map_err(|e| e.to_string())

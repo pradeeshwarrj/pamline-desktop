@@ -3,6 +3,17 @@
 All notable changes to pamline Desktop. Versions follow the numbers in
 `package.json`.
 
+## Unreleased
+
+### Security
+- **Content security policy.** The window may load only the app's own code, styles, fonts and pictures, and clips and plots from the project; it cannot run code from anywhere else, load pages or frames, or send data out (`app.security.csp` in `src-tauri/tauri.conf.json`).
+- **The app's own commands work only with the open project and the places you chose.** Saving validation and recall answers, reading and writing the label folder, listing, probing and decoding recordings, and showing clips and plots now accept only paths inside the open project (as the engine reports it), files and folders chosen in a file dialog or dropped on the window, and recordings already in the label folder's session file. Paths with `..` are refused. File dialogs now open from the Rust side, so the window can no longer open them by itself (`src-tauri/src/scope.rs`).
+- **BirdNET v2.4 download checked by SHA-256**, not only by size, like the BirdNET 3.0 and location models already were.
+- **The bundled pamline is checked against the commit its release tag pointed to** when the engine is built, so a moved tag stops the build instead of changing what ships (`PAMLINE_COMMIT` in `runtime/scripts/install_r_extras.R`).
+- **The release build checks the unpacker it ships** (`pixi-unpack`) against the SHA-256 GitHub recorded for the release asset.
+- **Dependency updates for published advisories.** Rust: `serde_json` 1.0.157, `url` 2.5.9, `cookie` 0.18.4, and the yanked `serde`, `pin-project-lite` and `async-executor` versions replaced. Interface build tools: `vite` 8.4.4 (dev-server advisory), `@sveltejs/kit` 2.70.4 and `@sveltejs/adapter-static` 3.0.11. The SvelteKit advisories still listed by `pnpm audit` concern server features (remote functions, form actions, adapter-node) that a static app does not use; they are fixed only in SvelteKit 3, which needs a separate migration.
+- **First-launch cleanup removes only old runtimes**: a folder named `rt-...` next to the runtime is removed only when it holds an unpacked runtime (`env` or `ready.json`), and never through a link.
+
 ## 1.3.0
 
 The bundled engine becomes **pamline 1.3.1** (tag `v1.3.1`) on **birdnet 1.7**, so it has to be rebuilt (`pixi install` and `pixi run setup-r` in `runtime`). TensorFlow is no longer in the engine: BirdNET 2.4 and custom classifiers run on LiteRT, the official BirdNET 3.0 on ONNX Runtime. Intel Macs are no longer supported.

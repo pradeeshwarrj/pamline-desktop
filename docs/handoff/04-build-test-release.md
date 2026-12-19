@@ -82,7 +82,7 @@ Edit all of these in one commit (the version appears in the installer name and t
 3. `src-tauri/tauri.conf.json` (`version`)
 4. `CHANGELOG.md` (new section at the top)
 5. `.github/workflows/release.yml` (`releaseBody` text), `README.md` ("Version x.y.z" paragraph), `site/index.html`
-6. If pamline moved too: `PAMLINE_VERSION` in `runtime/scripts/install_r_extras.R`, `PAMLINE_TAG` in
+6. If pamline moved too: `PAMLINE_VERSION` and `PAMLINE_COMMIT` in `runtime/scripts/install_r_extras.R`, `PAMLINE_TAG` in
    `.github/workflows/tests.yml`, the table in `runtime/README.md`
 
 The sidebar label ("pamline Desktop 1.1.0") follows `package.json` through a build-time constant
