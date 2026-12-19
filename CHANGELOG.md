@@ -3,25 +3,12 @@
 All notable changes to pamline Desktop. Versions follow the numbers in
 `package.json`.
 
-## Unreleased
-
-### Added
-- **One picture per species** on the Activity step (Daily pattern and Heatmap): a switch "Also save one picture per species" saves, next to the combined picture, one PNG for each species (6 × 4 in, 300 dpi, for papers and slides) in its own folder, such as `activity_plots/daily_hour/` or `activity_plots/heatmap/`, named by scientific and common name (`Gracula_religiosa__Common_Hill_Myna.png`). The screen says how many were saved and opens the folder; a species with too few detections to draw is named instead of stopping the run. The switch is remembered between sessions.
-
-### Security
-- **Content security policy.** The window may load only the app's own code, styles, fonts and pictures, and clips and plots from the project; it cannot run code from anywhere else, load pages or frames, or send data out (`app.security.csp` in `src-tauri/tauri.conf.json`).
-- **The app's own commands work only with the open project and the places you chose.** Saving validation and recall answers, reading and writing the label folder, listing, probing and decoding recordings, and showing clips and plots now accept only paths inside the open project (as the engine reports it), files and folders chosen in a file dialog or dropped on the window, and recordings already in the label folder's session file. Paths with `..` are refused. File dialogs now open from the Rust side, so the window can no longer open them by itself (`src-tauri/src/scope.rs`).
-- **BirdNET v2.4 download checked by SHA-256**, not only by size, like the BirdNET 3.0 and location models already were.
-- **The bundled pamline is checked against the commit its release tag pointed to** when the engine is built, so a moved tag stops the build instead of changing what ships (`PAMLINE_COMMIT` in `runtime/scripts/install_r_extras.R`).
-- **The release build checks the unpacker it ships** (`pixi-unpack`) against the SHA-256 GitHub recorded for the release asset.
-- **Dependency updates for published advisories.** Rust: `serde_json` 1.0.157, `url` 2.5.9, `cookie` 0.18.4, and the yanked `serde`, `pin-project-lite` and `async-executor` versions replaced. Interface build tools: `vite` 8.4.4 (dev-server advisory), `@sveltejs/kit` 2.70.4 and `@sveltejs/adapter-static` 3.0.11. The SvelteKit advisories still listed by `pnpm audit` concern server features (remote functions, form actions, adapter-node) that a static app does not use; they are fixed only in SvelteKit 3, which needs a separate migration.
-- **First-launch cleanup removes only old runtimes**: a folder named `rt-...` next to the runtime is removed only when it holds an unpacked runtime (`env` or `ready.json`), and never through a link.
-
 ## 1.3.0
 
 The bundled engine becomes **pamline 1.3.1** (tag `v1.3.1`) on **birdnet 1.7**, so it has to be rebuilt (`pixi install` and `pixi run setup-r` in `runtime`). TensorFlow is no longer in the engine: BirdNET 2.4 and custom classifiers run on LiteRT, the official BirdNET 3.0 on ONNX Runtime. Intel Macs are no longer supported.
 
 ### Added
+- **One picture per species** on the Activity step (Daily pattern and Heatmap): a switch "Also save one picture per species" saves, next to the combined picture, one PNG for each species (6 × 4 in, 300 dpi, for papers and slides) in its own folder, such as `activity_plots/daily_hour/` or `activity_plots/heatmap/`, named by scientific and common name (`Gracula_religiosa__Common_Hill_Myna.png`). The screen says how many were saved and opens the folder; a species with too few detections to draw is named instead of stopping the run. The switch is remembered between sessions.
 - **The official BirdNET 3.0** next to BirdNET v2.4 and your own classifier, in the model card of the Project step. It is a stock model (`birdnet: model: "birdnet_v3.0"`) that BirdNET's Python package downloads once into the app's models folder, shared by all projects, with a progress bar and Cancel. The model comes from zenodo.org, which serves about 0.3 MB/s per connection, so the app fetches it over eight connections at once (about five times faster in a test: 172 MB in 2 minutes), resumes a stopped or cancelled download instead of starting again, checks its SHA-256 and cleans up the partial files that BirdNET's own downloader leaves (`bridge/fetch_v3_model.py`; `bridge/fetch_file.py` has a new `--connections` option). BirdNET 3.0 runs on ONNX Runtime, so the app downloads its `.onnx` file (FP32 about 540 MB, recommended, or FP16 about 270 MB, a smaller download that is usually slower on CPUs; there is no int8 file); a project that sets `library: litert` gets the `.tflite` file (350 and 170 MB). Choose the size and the language of the species names (29). The card says that BirdNET 3.0 does not continue v2.4: its species and their order differ and its scores are not on the v2.4 scale, so species lists, thresholds, validations and calibrations made with v2.4 have to be redone when you switch. The species names of the downloaded model feed the species suggestions on Validate, Recall and Label.
 - **Adjustable spectrogram on Validate (and Recall)**, as in the Label step: a "Display…" panel with FFT size, top frequency, contrast and gain (with "Automatic colours" to reset), and one handle in its bottom right corner to make the picture taller, shorter, wider or narrower (also the width, on Validate and Recall; the Label step's handle, which only changed the height, got the same corner); double-click for the usual size. The choices are remembered between sessions. Colours, reverse and time and frequency zoom were already there. Zoom now works as in Label too: "Zoom to area" (drag a box on the picture), + and − keys, 0 to reset, Alt + wheel for frequency.
 - **Project step in Workflow C** shows only what training uses: the recordings folder (no Soundscape indices, file name pattern, time zone, deployment sheet or deployment tile, and no "Not scanned yet" or "Model not found" notes).
@@ -58,6 +45,15 @@ The bundled engine becomes **pamline 1.3.1** (tag `v1.3.1`) on **birdnet 1.7**, 
 
 ### Not yet measured
 - The size of the installers and of the unpacked engine without TensorFlow (`runtime/README.md`).
+
+### Security
+- **Content security policy.** The window may load only the app's own code, styles, fonts and pictures, and clips and plots from the project; it cannot run code from anywhere else, load pages or frames, or send data out (`app.security.csp` in `src-tauri/tauri.conf.json`).
+- **The app's own commands work only with the open project and the places you chose.** Saving validation and recall answers, reading and writing the label folder, listing, probing and decoding recordings, and showing clips and plots now accept only paths inside the open project (as the engine reports it), files and folders chosen in a file dialog or dropped on the window, and recordings already in the label folder's session file. Paths with `..` are refused. File dialogs now open from the Rust side, so the window can no longer open them by itself (`src-tauri/src/scope.rs`).
+- **BirdNET v2.4 download checked by SHA-256**, not only by size, like the BirdNET 3.0 and location models already were.
+- **The bundled pamline is checked against the commit its release tag pointed to** when the engine is built, so a moved tag stops the build instead of changing what ships (`PAMLINE_COMMIT` in `runtime/scripts/install_r_extras.R`).
+- **The release build checks the unpacker it ships** (`pixi-unpack`) against the SHA-256 GitHub recorded for the release asset.
+- **Dependency updates for published advisories.** Rust: `serde_json` 1.0.157, `url` 2.5.9, `cookie` 0.18.4, and the yanked `serde`, `pin-project-lite` and `async-executor` versions replaced. Interface build tools: `vite` 8.4.4 (dev-server advisory), `@sveltejs/kit` 2.70.4 and `@sveltejs/adapter-static` 3.0.11. The SvelteKit advisories still listed by `pnpm audit` concern server features (remote functions, form actions, adapter-node) that a static app does not use; they are fixed only in SvelteKit 3, which needs a separate migration.
+- **First-launch cleanup removes only old runtimes**: a folder named `rt-...` next to the runtime is removed only when it holds an unpacked runtime (`env` or `ready.json`), and never through a link.
 
 ## 1.2.0
 
