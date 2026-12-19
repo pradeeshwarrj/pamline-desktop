@@ -23,6 +23,10 @@
   let kind = $state<'density' | 'bars'>('density');
   let bw = $state(1);
   let relativeDaily = $state(false);
+  // also save one picture per species (Daily and Heatmap), remembered between sessions
+  const PER_SPECIES_KEY = 'pamline-activity-per-species';
+  let perSpecies = $state(typeof localStorage !== 'undefined' && localStorage.getItem(PER_SPECIES_KEY) === '1');
+  $effect(() => { try { localStorage.setItem(PER_SPECIES_KEY, perSpecies ? '1' : '0'); } catch { /* not kept: fine */ } });
   // heatmap
   let value = $state<'rate' | 'count'>('rate');
   let relativeHeat = $state(false);
@@ -56,7 +60,7 @@
   );
 
   function options(): Record<string, unknown> {
-    if (tab === 'daily') return { by, kind, bw, relative: relativeDaily };
+    if (tab === 'daily') return { by, kind, bw, relative: relativeDaily, per_species: perSpecies };
     if (tab === 'heatmap') {
       const hours = hourFrom !== '' && hourTo !== '' && !hoursWrong
         ? Array.from({ length: Number(hourTo) - Number(hourFrom) + 1 }, (_, i) => Number(hourFrom) + i)
@@ -65,7 +69,8 @@
         value, relative: relativeHeat && value === 'rate',
         min_confidence: minConfidence === '' ? null : Number(minConfidence),
         min_date: minDate || null, max_date: maxDate || null, hours,
-        by_site: bySite, site: bySite ? (site || info?.sites?.[0] || null) : null
+        by_site: bySite, site: bySite ? (site || info?.sites?.[0] || null) : null,
+        per_species: perSpecies
       };
     }
     return { bin_days: binDays, min_events: minEvents, abundance };
@@ -158,6 +163,7 @@
         {/if}
       {/if}
       <label class="check"><input type="checkbox" bind:checked={relativeDaily} /> {t('activity.relative')}</label>
+      <label class="check"><input type="checkbox" bind:checked={perSpecies} /> {t('activity.perSpecies')}</label>
     {:else if tab === 'heatmap'}
       <span class="sub">{t('activity.value')}</span>
       <Pills label={t('activity.value')} bind:value={value}
@@ -165,6 +171,7 @@
       {#if value === 'rate'}
         <label class="check"><input type="checkbox" bind:checked={relativeHeat} /> {t('activity.relative')}</label>
       {/if}
+      <label class="check"><input type="checkbox" bind:checked={perSpecies} /> {t('activity.perSpecies')}</label>
       <details>
         <summary>{t('activity.limits')}</summary>
         <div class="pair">
@@ -245,6 +252,16 @@
           <img src={plotUrl(result, file)} alt={t(`activity.tabs.${tab}`)} />
         {/each}
       </div>
+      {#if result.per_species}
+        {@const ps = result.per_species}
+        <div class="per-species">
+          <span class="muted">{t('activity.perSpeciesSaved', { n: ps.n, folder: ps.folder.split(/[\\/]/).pop() ?? '' })}</span>
+          <Button onclick={() => showFolder(ps.folder)}>{t('activity.showFolder')}</Button>
+        </div>
+        {#if ps.skipped?.length}
+          <p class="muted">{t('activity.perSpeciesSkipped', { species: ps.skipped.map((s) => speciesParts(s).common || s).join(', ') })}</p>
+        {/if}
+      {/if}
     </Card>
 
     {#if columns.length}
@@ -281,6 +298,7 @@
   .pictures { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); }
   .pictures.two { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
   .pictures img { width: 100%; height: auto; border-radius: var(--radius-md); background: #fff; }
+  .per-species { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; margin-top: var(--space-3); }
   .species { overflow-wrap: anywhere; min-width: 160px; }
   .sci { font-size: var(--text-xs); color: var(--muted); font-style: italic; }
 </style>

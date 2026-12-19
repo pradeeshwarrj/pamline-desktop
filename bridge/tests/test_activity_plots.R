@@ -60,4 +60,32 @@ for (f in c("daily_hour_101010.png", "daily_day_101011.png", "heatmap_101012.png
 act_clear_plots(d, "daily")
 ok(identical(sort(list.files(d)), c("heatmap_101012.png", "keep.txt")), "clearing a group removes only its pictures")
 ok(grepl("^daily_hour_[0-9]{6}[.]png$", basename(act_new_path(d, "daily_hour"))), "a new picture name carries the time")
+
+# one picture per species: file names carry the scientific and the common name
+ok(identical(act_species_file(c("Gracula religiosa_Common Hill Myna", "Aplonis panayensis albiris_Asian Glossy Starling",
+                                "Psittacula columboides_Malabar Parakeet", "Otus alius")),
+             c("Gracula_religiosa__Common_Hill_Myna", "Aplonis_panayensis_albiris__Asian_Glossy_Starling",
+               "Psittacula_columboides__Malabar_Parakeet", "Otus_alius")),
+   "species file names: Genus_species__Common_name, scientific name alone when there is no common name")
+ok(identical(act_species_file("Myophonus horsfieldii_Malabar Whistling-Thrush"), "Myophonus_horsfieldii__Malabar_Whistling_Thrush"),
+   "other characters become underscores")
+
+if (requireNamespace("ggplot2", quietly = TRUE)) {
+  d <- data.frame(species = rep(c("Gracula religiosa_Common Hill Myna", "Ocyceros griseus_Malabar Grey Hornbill",
+                                  "Eumyias albicaudatus_Nilgiri Flycatcher"), each = 4),
+                  x = rep(1:4, 3), y = c(1, 3, 2, 4, 2, 2, 3, 1, 5, 1, 1, 2))
+  draw <- function(rows) {
+    if (any(grepl("Nilgiri", rows$species))) stop("too few detections")   # a species that cannot be drawn
+    ggplot2::ggplot(rows, ggplot2::aes(x, y)) + ggplot2::geom_line() + ggplot2::facet_wrap(~ species)
+  }
+  dir <- file.path(tempdir(), "act_per_species", "daily_hour")
+  dir.create(dir, recursive = TRUE, showWarnings = FALSE)
+  file.create(file.path(dir, "Old_species__Old.png"))
+  one <- act_save_per_species(d, draw, dir, dpi = 72)
+  ok(identical(sort(basename(one$paths)), c("Gracula_religiosa__Common_Hill_Myna.png", "Ocyceros_griseus__Malabar_Grey_Hornbill.png")),
+     "one picture per species that can be drawn")
+  ok(identical(sort(list.files(dir)), sort(basename(one$paths))), "older pictures of that folder are removed")
+  ok(identical(one$skipped, "Eumyias albicaudatus_Nilgiri Flycatcher"), "a species that cannot be drawn is skipped and named")
+  ok(all(file.size(one$paths) > 1000), "the pictures are real PNG files")
+}
 cat("all activity helper tests passed\n")

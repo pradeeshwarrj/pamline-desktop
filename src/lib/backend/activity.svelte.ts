@@ -36,6 +36,8 @@ export interface ActivityResult {
   csv: string;
   outputs_dir: string;
   site?: string | null;
+  /** The "one picture per species" switch: how many pictures were saved, in which folder, and the species without one. */
+  per_species?: { n: number; folder: string; skipped: string[] } | null;
 }
 
 export const activity = $state({

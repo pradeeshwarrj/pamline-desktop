@@ -1708,6 +1708,19 @@ act_tidy <- function(dt, digits = 3) {
   utils::head(dt, 300)
 }
 
+# The "one picture per species" switch: save the pictures into `dir` and say what was made, for the
+# screen (how many, where, and which species had no picture).
+act_per_species_result <- function(data, draw, dir) {
+  pd_emit("stage", stage = "activity", label = "Making one picture per species")
+  one <- act_save_per_species(data, draw, dir)
+  if (length(one$skipped)) {
+    pd_emit("log", level = "WARN", stage = "app",
+            text = paste("No picture could be drawn for:", paste(one$skipped, collapse = ", ")))
+  }
+  pd_emit("log", level = "INFO", stage = "app", text = sprintf("Saved %d species pictures in %s", length(one$paths), dir))
+  list(n = length(one$paths), folder = dir, skipped = I(one$skipped))
+}
+
 job_activity_run <- function(cfg) {
   a <- job$activity %||% list()
   tab <- a$tab %||% "daily"
@@ -1738,14 +1751,20 @@ job_activity_run <- function(cfg) {
     pic <- tryCatch(pam_plot_activity(act, relative = relative, kind = kind, bw = bw), error = function(e) e)
     if (inherits(pic, "error")) return(list(status = "failed", message = conditionMessage(pic)))
     act_clear_plots(p$plots, "daily")
-    file <- act_save_plot(act_tidy_facets(pic), act_new_path(p$plots, paste0("daily_", by, if (relative) "_relative")),
+    name <- paste0("daily_", by, if (relative) "_relative")
+    file <- act_save_plot(act_tidy_facets(pic), act_new_path(p$plots, name),
                           n_panels = data.table::uniqueN(act$species))
+    per_species <- if (isTRUE(a$per_species)) {
+      act_per_species_result(act, function(d) pam_plot_activity(d, relative = relative, kind = kind, bw = bw),
+                             file.path(p$plots, name))
+    }
     summary <- act_species_summary(act)
     if (by == "hour") {
       peaks <- act_peak_hours(pam_activity_density(act, bw = bw, min_events = 10))
       summary <- merge(summary[, .(species, n_detections)], peaks, by = "species", all.x = TRUE)[order(-n_detections)]
     }
     pd_emit("activity_result", tab = tab, by = by, plots = I(basename(file)), plots_dir = p$plots,
+            per_species = per_species,
             table = act_tidy(summary), updated = stamp, n_species = data.table::uniqueN(act$species),
             csv = file.path(p$out, paste0("activity_", by, ".csv")), outputs_dir = p$out)
   } else if (tab == "heatmap") {
@@ -1770,6 +1789,12 @@ job_activity_run <- function(cfg) {
     if (inherits(pic, "error")) return(list(status = "failed", message = conditionMessage(pic)))
     act_clear_plots(p$plots, "heatmap")
     file <- act_save_plot(act_tidy_facets(pic), act_new_path(p$plots, "heatmap"), n_panels = data.table::uniqueN(grid$species))
+    per_species <- if (isTRUE(a$per_species)) {
+      draw <- function(d) pam_plot_heatmap(d, value = if (identical(a$value, "count")) "count" else "rate",
+                                           relative = isTRUE(a$relative) && !identical(a$value, "count"),
+                                           site = if (by_site) site else NULL)
+      act_per_species_result(grid, draw, file.path(p$plots, if (by_site && length(site)) paste0("heatmap_", act_species_file(site)) else "heatmap"))
+    }
     dir.create(p$out, recursive = TRUE, showWarnings = FALSE)
     csv <- file.path(p$out, "activity_grid.csv")
     data.table::fwrite(grid, csv)
@@ -1779,6 +1804,7 @@ job_activity_run <- function(cfg) {
     summary <- g[, .(n_detections = sum(n_detections), n_dates = data.table::uniqueN(date[n_detections > 0])), by = species]
     summary <- merge(summary, per_hour[, .(peak_hour = hour[which.max(rate)]), by = species], by = "species")[order(-n_detections)]
     pd_emit("activity_result", tab = tab, plots = I(basename(file)), plots_dir = p$plots, table = act_tidy(summary),
+            per_species = per_species,
             updated = stamp, n_species = data.table::uniqueN(g$species), csv = csv, outputs_dir = p$out,
             site = if (by_site) site else NULL)
   } else {

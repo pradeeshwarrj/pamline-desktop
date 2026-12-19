@@ -9,6 +9,8 @@
 #   act_save_plot(p, path, n_panels)      save a ggplot as PNG; returns the path
 #   act_peak_hours(density)               the hour at which each species peaks
 #   act_species_summary(act)              one row per species from a pam_activity table
+#   act_species_file(species)             file name for a species: Genus_species__Common_name
+#   act_save_per_species(data, draw, dir) one picture per species in its own folder
 # ---------------------------------------------------------------------
 
 ACT_COLUMNS <- 3L          # panels per row in pamline's faceted plots
@@ -83,4 +85,46 @@ act_species_summary <- function(act) {
   a[, .(n_detections = sum(n_detections),
         busiest = period[which.max(ifelse(is.finite(detections_per_hour), detections_per_hour, -Inf))][1]),
     by = .(species, scientific_name)][order(-n_detections)]
+}
+
+# A file name (without .png) for a species label "Genus species_Common name": the scientific name and
+# the common name joined by a double underscore, every other character that is not a letter or digit
+# replaced by "_": "Gracula religiosa_Common Hill Myna" -> "Gracula_religiosa__Common_Hill_Myna".
+act_species_file <- function(species) {
+  clean <- function(x) gsub("^_+|_+$", "", gsub("[^[:alnum:]]+", "_", x))
+  vapply(as.character(species), function(s) {
+    sci <- clean(sub("_.*$", "", s))
+    com <- if (grepl("_", s, fixed = TRUE)) clean(sub("^[^_]*_", "", s)) else ""
+    out <- if (nzchar(com)) paste0(sci, "__", com) else sci
+    if (nzchar(out)) out else "species"
+  }, character(1), USE.NAMES = FALSE)
+}
+
+# One picture per species (the "one picture per species" switch), in its own folder `dir`, whose older
+# pictures are removed first. `draw` gets the rows of one species and returns a ggplot. Pictures are
+# 6 x 4 inches at 300 dpi, for papers and slides. A species whose plot cannot be drawn (too few
+# detections for a curve, say) is skipped and returned in `skipped`, not an error.
+# Returns list(dir, paths, skipped).
+act_save_per_species <- function(data, draw, dir, width = 6, height = 4, dpi = 300) {
+  if (dir.exists(dir)) unlink(list.files(dir, pattern = "[.]png$", full.names = TRUE))
+  dir.create(dir, recursive = TRUE, showWarnings = FALSE)
+  species <- sort(unique(as.character(data$species)))
+  files <- make.unique(act_species_file(species), sep = "_")
+  paths <- character()
+  skipped <- character()
+  for (i in seq_along(species)) {
+    rows <- data[which(as.character(data$species) == species[i]), ]
+    p <- tryCatch(draw(rows), error = function(e) NULL)
+    if (is.null(p)) {
+      skipped <- c(skipped, species[i])
+      next
+    }
+    path <- file.path(dir, paste0(files[i], ".png"))
+    ok <- tryCatch({
+      act_save_plot(act_tidy_facets(p, columns = 1L), path, width = width, height = height, dpi = dpi)
+      TRUE
+    }, error = function(e) FALSE)
+    if (ok) paths <- c(paths, path) else skipped <- c(skipped, species[i])
+  }
+  list(dir = dir, paths = paths, skipped = skipped)
 }

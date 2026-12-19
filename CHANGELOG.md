@@ -5,6 +5,9 @@ All notable changes to pamline Desktop. Versions follow the numbers in
 
 ## Unreleased
 
+### Added
+- **One picture per species** on the Activity step (Daily pattern and Heatmap): a switch "Also save one picture per species" saves, next to the combined picture, one PNG for each species (6 × 4 in, 300 dpi, for papers and slides) in its own folder, such as `activity_plots/daily_hour/` or `activity_plots/heatmap/`, named by scientific and common name (`Gracula_religiosa__Common_Hill_Myna.png`). The screen says how many were saved and opens the folder; a species with too few detections to draw is named instead of stopping the run. The switch is remembered between sessions.
+
 ### Security
 - **Content security policy.** The window may load only the app's own code, styles, fonts and pictures, and clips and plots from the project; it cannot run code from anywhere else, load pages or frames, or send data out (`app.security.csp` in `src-tauri/tauri.conf.json`).
 - **The app's own commands work only with the open project and the places you chose.** Saving validation and recall answers, reading and writing the label folder, listing, probing and decoding recordings, and showing clips and plots now accept only paths inside the open project (as the engine reports it), files and folders chosen in a file dialog or dropped on the window, and recordings already in the label folder's session file. Paths with `..` are refused. File dialogs now open from the Rust side, so the window can no longer open them by itself (`src-tauri/src/scope.rs`).
