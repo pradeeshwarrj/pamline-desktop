@@ -108,23 +108,28 @@ act_species_file <- function(species) {
 act_save_per_species <- function(data, draw, dir, width = 6, height = 4, dpi = 300) {
   if (dir.exists(dir)) unlink(list.files(dir, pattern = "[.]png$", full.names = TRUE))
   dir.create(dir, recursive = TRUE, showWarnings = FALSE)
-  species <- sort(unique(as.character(data$species)))
-  files <- make.unique(act_species_file(species), sep = "_")
+  # The row numbers are worked out outside `data[ ]`: inside a data.table's brackets a name such as
+  # `species` means the table's column, not a variable of this function.
+  labels <- as.character(data$species)
+  names_all <- sort(unique(labels))
+  files <- make.unique(act_species_file(names_all), sep = "_")
   paths <- character()
   skipped <- character()
-  for (i in seq_along(species)) {
-    rows <- data[which(as.character(data$species) == species[i]), ]
+  for (k in seq_along(names_all)) {
+    this <- names_all[k]
+    row_ids <- which(labels == this)
+    rows <- data[row_ids, ]
     p <- tryCatch(draw(rows), error = function(e) NULL)
     if (is.null(p)) {
-      skipped <- c(skipped, species[i])
+      skipped <- c(skipped, this)
       next
     }
-    path <- file.path(dir, paste0(files[i], ".png"))
+    path <- file.path(dir, paste0(files[k], ".png"))
     ok <- tryCatch({
       act_save_plot(act_tidy_facets(p, columns = 1L), path, width = width, height = height, dpi = dpi)
       TRUE
     }, error = function(e) FALSE)
-    if (ok) paths <- c(paths, path) else skipped <- c(skipped, species[i])
+    if (ok) paths <- c(paths, path) else skipped <- c(skipped, this)
   }
   list(dir = dir, paths = paths, skipped = skipped)
 }

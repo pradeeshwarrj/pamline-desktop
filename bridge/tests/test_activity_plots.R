@@ -87,5 +87,22 @@ if (requireNamespace("ggplot2", quietly = TRUE)) {
   ok(identical(sort(list.files(dir)), sort(basename(one$paths))), "older pictures of that folder are removed")
   ok(identical(one$skipped, "Eumyias albicaudatus_Nilgiri Flycatcher"), "a species that cannot be drawn is skipped and named")
   ok(all(file.size(one$paths) > 1000), "the pictures are real PNG files")
+
+  # pamline hands over data.tables with a `species` column and several rows per species: each picture
+  # must get its own species' rows (inside a data.table's brackets `species` is the column).
+  dt <- data.table::as.data.table(d)
+  attr(dt, "by") <- "hour"
+  seen <- list()
+  draw_dt <- function(rows) {
+    seen[[length(seen) + 1L]] <<- list(species = unique(as.character(rows$species)), n = nrow(rows), by = attr(rows, "by"))
+    ggplot2::ggplot(rows, ggplot2::aes(x, y)) + ggplot2::geom_line()
+  }
+  dir2 <- file.path(tempdir(), "act_per_species", "daily_dt")
+  two <- act_save_per_species(dt, draw_dt, dir2, dpi = 72)
+  ok(length(two$paths) == 3L, "data.table: one picture for each of the three species")
+  ok(identical(vapply(seen, `[[`, "", "species"), sort(unique(d$species))), "data.table: each picture gets its own species")
+  ok(all(vapply(seen, `[[`, 0L, "n") == 4L), "data.table: each picture gets all rows of its species and no others")
+  ok(all(vapply(seen, function(s) identical(s$by, "hour"), TRUE)), "data.table: pamline's `by` attribute is kept")
+  ok(length(unique(tools::md5sum(two$paths))) == 3L, "data.table: the three pictures differ")
 }
 cat("all activity helper tests passed\n")
