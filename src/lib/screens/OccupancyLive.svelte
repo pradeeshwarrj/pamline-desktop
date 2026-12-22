@@ -6,11 +6,14 @@
   import Button from '$lib/components/Button.svelte';
   import Badge from '$lib/components/Badge.svelte';
   import Pills from '$lib/components/Pills.svelte';
+  import SpeciesPicker from '$lib/components/SpeciesPicker.svelte';
+  import DataTable from '$lib/components/DataTable.svelte';
+  import type { Column } from '$lib/table';
   import OccupancyResults from './OccupancyResults.svelte';
   import { showFolder, pickFile } from '$lib/backend/tauri';
   import { project } from '$lib/backend/project.svelte';
   import { detectJob, isActive } from '$lib/backend/detect.svelte';
-  import { occupancy, loadOccupancy, buildOccupancy, prepareModelInput, asList } from '$lib/backend/occupancy.svelte';
+  import { occupancy, loadOccupancy, buildOccupancy, prepareModelInput, exportFalsePositive, asList, type OccupancyChoices, type FalsePositiveTables } from '$lib/backend/occupancy.svelte';
   import { t } from '$lib/i18n';
 
   onMount(() => {
@@ -21,6 +24,38 @@
   const s = $derived(info?.settings);
   const building = $derived(occupancy.status === 'building');
   const detecting = $derived(isActive(detectJob.status));
+
+  // ---- which species get a history, and what counts as a detection (kept in config.yml) ----
+  let which = $state<'all' | 'some' | 'none'>('all');
+  let chosen = $state<string[]>([]);
+  let detection = $state<'threshold' | 'p_correct'>('threshold');
+  let pMin = $state(0.5);
+  let seededFor = '';
+  $effect(() => {   // start from the project's settings, once per project
+    if (!s || seededFor === project.folder) return;
+    seededFor = project.folder;
+    const sp = asList(s.species);
+    const one = sp.length === 1 ? sp[0].toLowerCase() : '';
+    which = !sp.length || one === 'all' ? 'all' : one === 'none' ? 'none' : 'some';
+    // names in the file may be common names or labels: tick the species they stand for
+    const wanted = new Set(sp.map((x) => x.toLowerCase()));
+    chosen = which === 'some'
+      ? (info?.species ?? []).filter((x) => [x.scientific_name, x.common_name, `${x.scientific_name}_${x.common_name}`].some((n) => wanted.has(n.toLowerCase()))).map((x) => x.scientific_name)
+      : [];
+    detection = s.detection === 'p_correct' ? 'p_correct' : 'threshold';
+    pMin = s.p_min ?? 0.5;
+  });
+  const choices = $derived<OccupancyChoices>({ species: which === 'some' ? [...chosen] : which, detection, p_min: Number(pMin) });
+  const choicesOk = $derived((which !== 'some' || chosen.length > 0) && (detection === 'threshold' || (Number(pMin) > 0 && Number(pMin) < 1)));
+
+  type FpRow = FalsePositiveTables['summary'][number];
+  const fpCols = $derived<Column<FpRow>[]>([
+    { key: 'scientific_name', label: t('occupancy.colSpecies'), type: 'text' },
+    { key: 'n_confirmed', label: t('occupancy.fpConfirmed'), type: 'number', align: 'end' },
+    { key: 'n_uncertain', label: t('occupancy.fpUncertain'), type: 'number', align: 'end' },
+    { key: 'n_rejected', label: t('occupancy.fpRejected'), type: 'number', align: 'end' },
+    { key: 'n_none', label: t('occupancy.fpNone'), type: 'number', align: 'end' }
+  ]);
 
   let response = $state<'detection' | 'counts'>('detection');
   let standardize = $state(false);
@@ -88,13 +123,33 @@
         <dd>{s.thresholds_file ? t('process.perSpecies', { file: s.thresholds_file }) : s.min_confidence}</dd>
       </dl>
     {/if}
+    <span class="label">{t('occupancy.whichSpecies')}</span>
+    <Pills label={t('occupancy.whichSpecies')} bind:value={which} options={[
+      { value: 'all', label: t('occupancy.speciesAll') }, { value: 'some', label: t('occupancy.speciesSome') }, { value: 'none', label: t('occupancy.speciesNone') }
+    ]} />
+    {#if which === 'some'}
+      {#if info?.species?.length}<SpeciesPicker species={info.species} bind:selected={chosen} warnAbove={Infinity} />
+      {:else}<p class="muted">{t('occupancy.noneHint')}</p>{/if}
+    {:else}
+      <p class="muted">{which === 'none' ? t('occupancy.speciesNoneHint') : t('occupancy.speciesAllHint', { n: s?.min_detections ?? 10 })}</p>
+    {/if}
+    <span class="label">{t('occupancy.counts')}</span>
+    <Pills label={t('occupancy.counts')} bind:value={detection} options={[
+      { value: 'threshold', label: t('occupancy.byThreshold') }, { value: 'p_correct', label: t('occupancy.byProbability') }
+    ]} />
+    <p class="muted">{t(detection === 'p_correct' ? 'occupancy.byProbabilityHint' : 'occupancy.byThresholdHint')}</p>
+    {#if detection === 'p_correct'}
+      <label class="inline">{t('occupancy.pMin')}
+        <input class="input small" type="number" min="0.05" max="0.99" step="0.05" bind:value={pMin} />
+      </label>
+    {/if}
     <div class="actions">
-      <Button variant="primary" size="lg" onclick={() => buildOccupancy(project.folder)} disabled={building || detecting}>
+      <Button variant="primary" size="lg" onclick={() => buildOccupancy(project.folder, choices)} disabled={building || detecting || !choicesOk}>
         {building ? t('occupancy.building') : info?.available ? t('occupancy.rebuild') : t('occupancy.build')}
       </Button>
       {#if info?.available}
         <Button onclick={() => showFolder(info.dir)}>{t('detect.openFolder')}</Button>
-        <span class="muted">{t('process.updated', { when: info.updated ?? '' })}</span>
+        <span class="muted">{t('occupancy.updated', { when: info.updated ?? '' })}</span>
       {/if}
       {#if detecting}<Badge palette="peach">{t('process.waitDetect')}</Badge>{/if}
     </div>
@@ -102,8 +157,13 @@
   </Card>
 
   {#if info?.available}
-    <OccupancyResults {info} bind:selected={occupancy.selected} />
+    {#if info.summary?.length}
+      <OccupancyResults {info} bind:selected={occupancy.selected} />
+    {:else}
+      <Card title={t('occupancy.noSpeciesTitle')} hint={t('occupancy.noSpeciesHint')} />
+    {/if}
 
+    {#if info.summary?.length}
     <Card title={t('occupancy.modelTitle')} hint={t('occupancy.modelHint')}>
       <div class="grid-2">
         <div class="field">
@@ -176,8 +236,28 @@
         </div>
       {/if}
     </Card>
+    {/if}
   {:else if occupancy.status === 'ready'}
     <Card title={t('occupancy.noneTitle')} hint={t('occupancy.noneHint')} />
+  {/if}
+
+  {#if info?.species?.length}
+    <Card title={t('occupancy.fpTitle')} hint={t('occupancy.fpHint')}>
+      <div class="actions">
+        <Button variant="primary" onclick={() => exportFalsePositive(project.folder, choices)}
+          disabled={occupancy.fpStatus === 'running' || detecting || !choicesOk || which === 'none'}>
+          {occupancy.fpStatus === 'running' ? t('occupancy.fpRunning') : t('occupancy.fpRun')}
+        </Button>
+        {#if occupancy.fp}<Button onclick={() => showFolder(occupancy.fp?.dir ?? '')}>{t('detect.openFolder')}</Button>{/if}
+        {#if which === 'none'}<span class="muted">{t('occupancy.fpNeedsSpecies')}</span>{/if}
+      </div>
+      {#if occupancy.fpMessage}<p class="problem">{occupancy.fpMessage}</p>{/if}
+      {#if occupancy.fp}
+        {#if !occupancy.fp.n_verdicts}<p class="problem">{t('occupancy.fpNoReview')}</p>{/if}
+        <DataTable columns={fpCols} rows={occupancy.fp.summary} rowKey={(x) => x.scientific_name} maxHeight={360} />
+        <p class="muted">{t('occupancy.fpAfter')}</p>
+      {/if}
+    </Card>
   {/if}
 {/if}
 
@@ -191,6 +271,8 @@
   .field { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
   .row { display: flex; gap: var(--space-2); align-items: center; }
   .row .input { flex: 1; min-width: 0; }
+  .inline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); font-size: var(--text-sm); }
+  .small { width: 100px; }
   .label { font-weight: var(--weight-semibold); }
   .check { display: flex; align-items: center; gap: var(--space-2); min-height: 40px; font-size: var(--text-sm); cursor: pointer; }
   .check input { width: 18px; height: 18px; margin: 0; }

@@ -7,9 +7,9 @@ inside the installer. Users never install R, Python or ffmpeg.
 |---|---|---|
 | R | 4.5 | conda-forge |
 | pamline's R packages | latest | conda-forge (tuneR and seewave from CRAN) |
-| pamline | a fixed GitHub release tag (v1.3.0) | `scripts/install_r_extras.R` |
+| pamline | a fixed GitHub release tag (v1.4.0) | `scripts/install_r_extras.R` |
 | Python | 3.12 | conda-forge |
-| BirdNET (`birdnet`) | 1.7.x (`>=1.7,<1.8`, as pamline 1.3.0 requires) | PyPI |
+| BirdNET (`birdnet`) | 1.7.x (`>=1.7,<1.8`, as pamline 1.4.0 requires) | PyPI |
 | scikit-maad | `>=1.5,<2` (pamline's maad soundscape engine; adds scikit-image, matplotlib and pywavelets) | PyPI |
 | LiteRT (`ai-edge-litert`) | whatever `birdnet` 1.7 pulls in; runs the TFLite models (BirdNET 2.4, custom classifiers), replaces TensorFlow (not in the engine any more) | PyPI |
 | ONNX Runtime (`onnxruntime`) | whatever `birdnet` 1.7 pulls in; runs the official BirdNET 3.0 (`library: onnx`, pamline 1.3.1 or later) | PyPI |
@@ -58,7 +58,7 @@ pixi run Rscript scripts/check_example_project.R
 ## Which pamline is used
 
 pamline is always **downloaded from GitHub** at a fixed release tag, set by
-`PAMLINE_VERSION` in `scripts/install_r_extras.R` (now v1.3.0). No
+`PAMLINE_VERSION` in `scripts/install_r_extras.R` (now v1.4.0). No
 local copy of pamline is used or changed. To move to a newer pamline, change
 that one line and run `pixi run setup-r` again.
 

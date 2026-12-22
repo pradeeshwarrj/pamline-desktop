@@ -31,10 +31,10 @@ Workflow A is detection and occupancy, B is soundscape. Steps with both letters 
 | Visualize | B | `/visualize` | `VisualizeLive` | `soundscape.svelte.ts` | `soundscape_vis` |
 | Detect | A | `/detect` | `DetectLive` | `detect.svelte.ts`, `model.svelte.ts` | `detect`, `model_info`, `model_download` |
 | Process | A | `/process` | `ProcessLive`, `ProcessResults` | `process.svelte.ts`, `location.svelte.ts` | `process`, `process_results`, `location_*` |
-| Validate | A | `/validate` | `ValidateLive` | `validation.svelte.ts` | `validation_state/draw/metrics` (+ Rust `save_validation_answer`) |
+| Validate | A | `/validate` | `ValidateLive` | `validation.svelte.ts` | `validation_state/preview/draw/metrics/share/packs/import` (+ Rust `save_validation_answer`) |
 | Recall | A | `/recall` | `RecallLive` | `recall.svelte.ts` | `recall_state/draw/report` (+ Rust `save_recall_annotation`) |
 | Calibrate | A | `/calibrate` | `CalibrateLive` | `calibrate.svelte.ts` | `calibration_results`, `calibrate`, `calibration_apply` |
-| Occupancy | A | `/occupancy` | `OccupancyLive`, `OccupancyResults` | `occupancy.svelte.ts` | `occupancy_build`, `occupancy_results`, `model_input` |
+| Occupancy | A | `/occupancy` | `OccupancyLive`, `OccupancyResults` | `occupancy.svelte.ts` | `occupancy_build`, `occupancy_results`, `occupancy_fp`, `model_input` |
 | Activity | A | `/activity` | `ActivityLive` | `activity.svelte.ts` | `activity_state`, `activity_run` |
 | Report | A | `/report` | `ReportLive` | `report.svelte.ts` | `report_preview`, `report` |
 | Export | A | `/export` | `ExportLive` | `export.svelte.ts` | `export_state`, `export_run` |

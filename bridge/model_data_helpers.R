@@ -80,7 +80,7 @@ pd_plateau_settings <- function(over = list()) {
 pd_probability_summary <- function(p_correct, p_model) {
   n <- length(p_correct)
   list(n = n, n_with = sum(!is.na(p_correct)),
-       n_own = sum(p_model == "logistic", na.rm = TRUE), n_pooled = sum(p_model == "pooled", na.rm = TRUE),
+       n_own = sum(p_model %in% c("logistic", "shared")), n_pooled = sum(p_model == "pooled", na.rm = TRUE),
        n_none = sum(is.na(p_model) | p_model == "none"),
        mean_p = if (any(!is.na(p_correct))) round(mean(p_correct, na.rm = TRUE), 4) else NA_real_)
 }

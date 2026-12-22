@@ -6,7 +6,8 @@
   import ProgressBar from '$lib/components/ProgressBar.svelte';
   import ClipSpectrogram from '$lib/components/ClipSpectrogram.svelte';
   import Button from '$lib/components/Button.svelte';
-  import Pills from '$lib/components/Pills.svelte';
+  import DrawEvents from '$lib/components/DrawEvents.svelte';
+  import ReviewersCard from '$lib/components/ReviewersCard.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import DataTable from '$lib/components/DataTable.svelte';
   import type { Column } from '$lib/table';
@@ -15,8 +16,8 @@
   import SpeciesBar from '$lib/components/SpeciesBar.svelte';
   import SpeciesCombobox from '$lib/components/SpeciesCombobox.svelte';
   import {
-    validation, loadValidation, drawRound, saveAnswer, nextOpen, step, setSpecies, goNextSpecies, goPreviousSpecies,
-    loadMetrics, setReviewer, clipUrl, specUrl, type Verdict, type SpeciesPrecision
+    validation, loadValidation, reviewAs, saveAnswer, nextOpen, step, setSpecies, goNextSpecies, goPreviousSpecies,
+    loadMetrics, setReviewer, commonOf, clipUrl, specUrl, type Verdict, type SpeciesPrecision, type SupportRow, type Strategy
   } from '$lib/backend/validation.svelte';
   import { speciesList, visibleIndices, positionIn, nextSpecies } from '$lib/validateSpecies';
   import { accentStyle, type Palette } from '$lib/config/stages';
@@ -60,9 +61,12 @@
 
   // ---- drawing a round ----
   let showDraw = $state(false);
-  let strategy = $state<'stratified' | 'random' | 'rare'>('stratified');
-  let nRandom = $state(100);
-  const drawing = $derived(validation.status === 'drawing');
+  let strategy = $state<Strategy>('stratified');
+
+  // ---- a review shared by several people ----
+  const team = $derived(info?.team ?? null);
+  const opinions = $derived(team?.settle && current ? team.opinions.filter((o) => o.sample_id === current.sample_id) : []);
+  const verdictText: Record<Verdict, string> = { correct: 'validate.correct', incorrect: 'validate.wrong', unsure: 'validate.unsure' };
 
   // ---- audio ----
   let audio = $state<HTMLAudioElement | null>(null);
@@ -185,6 +189,28 @@
     // shown as a percent, so it sorts and filters as one (type 90, not 0.9)
     { key: 'precision', label: t('validate.colPrecision'), type: 'number', align: 'end', nowrap: true, value: (m) => (m.precision === null ? null : Number((m.precision * 100).toFixed(4))) }
   ]);
+
+  const strategyName = (x: string) => {
+    const key: Record<string, string> = { stratified: 'validate.byConfidence', occasion: 'validate.byDay', random: 'validate.random', rare: 'validate.rare', gaps: 'validate.gaps' };
+    return key[x] ? t(key[x]) : x;
+  };
+  // what still needs review, in pamline's words turned into plain ones
+  const statusText = (x: string) => {
+    const key: Record<string, string> = { 'draw more': 'validate.statusDraw', 'review the waiting clips': 'validate.statusWaiting', 'all events reviewed': 'validate.statusAll' };
+    return key[x] ? t(key[x]) : x;
+  };
+  const supportCols = $derived<Column<SupportRow>[]>([
+    {
+      key: 'species', label: t('validate.species'), type: 'text', nowrap: true,
+      value: (m) => m.common_name ?? commonNames[m.scientific_name] ?? m.scientific_name,
+      searchText: (m) => `${m.common_name ?? ''} ${m.scientific_name}`
+    },
+    { key: 'next', label: t('validate.colNext'), type: 'text', value: (m) => statusText(m.status) },
+    { key: 'judged', label: t('validate.colReviewed'), type: 'number', align: 'end', value: (m) => m.n_judged },
+    { key: 'waiting', label: t('validate.colWaiting'), type: 'number', align: 'end', value: (m) => m.n_waiting },
+    { key: 'extra', label: t('validate.colExtra'), type: 'number', align: 'end', value: (m) => m.n_extra },
+    { key: 'width', label: t('validate.colRange'), type: 'number', align: 'end', value: (m) => (m.ci_width === null || m.ci_width === undefined ? null : Math.round(m.ci_width * 100)) }
+  ]);
 </script>
 
 <svelte:window onkeydown={onKey} />
@@ -214,27 +240,19 @@
 
   {#if validation.message}<p class="problem">{validation.message}</p>{/if}
 
-  {#if showDraw || !samples.length}
-    <Card title={t('validate.drawTitle')} hint={info?.pool ? t('validate.poolHint', { n: info.pool.n_events, s: info.pool.species.length }) : ''}>
-      <Pills label={t('validate.drawTitle')} bind:value={strategy} options={[
-        { value: 'stratified', label: t('validate.byConfidence') },
-        { value: 'random', label: t('validate.random') },
-        { value: 'rare', label: t('validate.rare') }
-      ]} />
-      <p class="muted">{t(`validate.${strategy}Hint`)}</p>
-      {#if strategy === 'random'}
-        <label class="inline">{t('validate.howMany')}
-          <input class="input small" type="number" min="1" max="2000" bind:value={nRandom} />
-        </label>
-      {/if}
+  {#if team && !samples.length && !showDraw}
+    <!-- a shared review, and nobody chosen yet (or this person has no clips) -->
+    <Card title={t('team.whoTitle')} hint={t(team.current ? 'team.noClips' : 'team.whoHint')}>
       <div class="actions">
-        <Button variant="primary" size="lg" disabled={drawing}
-          onclick={async () => { await drawRound(project.folder, strategy, nRandom); showDraw = false; }}>
-          {drawing ? (validation.drawLabel || t('validate.drawing')) : t('validate.draw')}
-        </Button>
-        {#if samples.length}<Button variant="ghost" onclick={() => (showDraw = false)} disabled={drawing}>{t('validate.backToReview')}</Button>{/if}
+        {#each team.reviewers as r (r.reviewer)}
+          <Button variant="primary" onclick={() => reviewAs(project.folder, r.reviewer)}>{r.reviewer}</Button>
+        {/each}
+        <Button variant="ghost" onclick={() => (showDraw = true)}>{t('validate.drawMore')}</Button>
       </div>
     </Card>
+    <ReviewersCard />
+  {:else if showDraw || !samples.length}
+    <DrawEvents bind:strategy onclose={() => (showDraw = false)} canClose={samples.length > 0} />
   {:else if current}
     <SpeciesBar {entries} selected={validation.species}
       onselect={(sp) => setSpecies(project.folder, sp)}
@@ -255,6 +273,13 @@
           {/if}
           <Button onclick={() => setSpecies(project.folder, '')}>{t('validate.showAll')}</Button>
         </div>
+      </div>
+    {/if}
+
+    {#if team?.settle}
+      <div class="done" role="status" style={accentStyle('butter')}>
+        <div><b>{t('team.settleTitle')}</b><span class="muted">{t('team.settleHint')}</span></div>
+        {#if team.current}<Button onclick={() => reviewAs(project.folder, team.current)}>{t('team.backToMine')}</Button>{/if}
       </div>
     {/if}
 
@@ -280,6 +305,14 @@
           </div>
           <span class="muted">{t('validate.eventAt', { from: current.event_offset_s.toFixed(1), to: current.event_end_offset_s.toFixed(1) })}</span>
         </Card>
+
+        {#if opinions.length}
+          <ul class="opinions">
+            {#each opinions as o (o.reviewer)}
+              <li><b>{o.reviewer}</b> {t(verdictText[o.verdict] ?? o.verdict)}{o.true_species ? ` · ${commonOf(o.true_species)}` : ''}{#if o.note}<span class="muted"> · {o.note}</span>{/if}</li>
+            {/each}
+          </ul>
+        {/if}
 
         <div class="grid-3">
           {#each choices as c (c.id)}
@@ -324,7 +357,7 @@
             <dt>{t('validate.site')}</dt><dd>{current.grid}</dd>
             {#if current.recorder}<dt>{t('validate.recorder')}</dt><dd>{current.recorder}</dd>{/if}
             <dt>{t('validate.recorded')}</dt><dd>{current.detection_datetime}</dd>
-            <dt>{t('validate.round')}</dt><dd>{current.round} · {current.strategy}</dd>
+            <dt>{t('validate.round')}</dt><dd>{current.round} · {strategyName(current.strategy)}</dd>
           </dl>
         </Card>
         <Card title={t(validation.species ? 'validate.thisSpecies' : 'validate.session')}>
@@ -336,7 +369,7 @@
           <span class="muted">{t('validate.precision')} <b class="ink">{pct(precision)}</b> · {t('validate.saved')}</span>
         </Card>
         <Card title={t('validate.reviewer')} labelFor="reviewer">
-          <input id="reviewer" class="input" value={validation.reviewer}
+          <input id="reviewer" class="input" value={validation.reviewer} disabled={!!team}
             onchange={(e) => setReviewer((e.target as HTMLInputElement).value)} placeholder={t('validate.reviewerHint')} />
         </Card>
         <div class="side-actions">
@@ -350,6 +383,8 @@
     {#if allDone}
       <Card title={t('validate.allDone', { n: samples.length })} hint={t('validate.allDoneHint')} />
     {/if}
+
+    <ReviewersCard />
 
     <Card title={t('validate.precisionTitle')} hint={t('validate.precisionHint')}>
       {#snippet actions()}
@@ -370,11 +405,39 @@
             {/if}
           {/snippet}
         </DataTable>
+        {#if validation.agreement?.overall?.length}
+          {@const o = validation.agreement.overall[0]}
+          <span class="muted">{t('team.agreement', { p: pct(o.agreement), n: o.n, method: o.method, k: o.kappa === null ? '–' : o.kappa.toFixed(2) })}</span>
+        {/if}
         <span class="muted">{t('validate.tablesSaved')}</span>
       {:else if validation.metricsStatus === 'failed'}
         <p class="problem">{t('validate.metricsFailed')}</p>
       {/if}
     </Card>
+
+    {#if validation.metrics}
+      <Card title={t('validate.supportTitle')} hint={t('validate.supportHint')}>
+        {#snippet actions()}
+          {#if validation.support.some((x) => x.n_extra > 0)}
+            <Button size="sm" onclick={() => { strategy = 'gaps'; showDraw = true; }}>{t('validate.drawGaps')}</Button>
+          {/if}
+        {/snippet}
+        <p class="muted">{validation.support.length
+          ? t('validate.supportCount', { n: validation.support.length, ok: validation.nEnough })
+          : t('validate.supportNone')}</p>
+        {#if validation.support.length}
+          <DataTable columns={supportCols} rows={validation.support} rowKey={(m) => m.scientific_name} maxHeight={420}>
+            {#snippet cell(m, c, v)}
+              {#if c.key === 'species'}
+                {m.common_name ?? commonNames[m.scientific_name] ?? ''}<br /><i class="muted">{m.scientific_name}</i>
+              {:else}
+                {v ?? '–'}
+              {/if}
+            {/snippet}
+          </DataTable>
+        {/if}
+      </Card>
+    {/if}
   {/if}
 {/if}
 
@@ -384,9 +447,9 @@
   .muted { font-size: var(--text-sm); color: var(--muted); }
   .ink { color: var(--ink); }
   .problem { margin: 0; color: var(--rose-ink); font-weight: var(--weight-semibold); font-size: var(--text-sm); }
+  .opinions { list-style: none; margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-lg); background: var(--soft);
+    display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-sm); }
   .actions, .side-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
-  .inline { display: flex; align-items: center; gap: var(--space-3); font-size: var(--text-sm); }
-  .small { width: 110px; }
 
   .done {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3);

@@ -3,14 +3,16 @@
   import { onMount } from 'svelte';
   import PageHeader from '$lib/components/PageHeader.svelte';
   import Card from '$lib/components/Card.svelte';
+  import Pills from '$lib/components/Pills.svelte';
+  import SpeciesPicker from '$lib/components/SpeciesPicker.svelte';
   import StatTile from '$lib/components/StatTile.svelte';
   import Button from '$lib/components/Button.svelte';
-  import Icon from '$lib/components/Icon.svelte';
   import DataTable from '$lib/components/DataTable.svelte';
   import type { Column } from '$lib/table';
   import { showFolder, openFile } from '$lib/backend/tauri';
   import { project } from '$lib/backend/project.svelte';
   import { report, loadReportPreview, writeReport } from '$lib/backend/report.svelte';
+  import { saveChanges } from '$lib/backend/settings.svelte';
   import { splitSpecies } from '$lib/species';
   import { t } from '$lib/i18n';
 
@@ -26,10 +28,42 @@
   let wantProbabilities = $state(false);
   const chosen = $derived([wantHtml && 'html', wantExcel && 'excel'].filter(Boolean) as string[]);
 
-  const sectionList = $derived(
-    p ? (['effort', 'detections', 'richness', 'activity', 'validation', 'occupancy'] as const).map((id) => ({
-      id, included: p.sections[id]
-    })) : []
+  // ---- what goes in: starts from config.yml, for this report only ----
+  const SECTIONS = ['findings', 'effort', 'species', 'sites', 'activity', 'reliability', 'occupancy', 'soundscape', 'methods'];
+  let picked = $state<string[]>([...SECTIONS]);
+  let which = $state<'all' | 'some'>('all');
+  let species = $state<string[]>([]);
+  let topN = $state(12);
+  let clips = $state(true);
+  let seededFor = '';
+  $effect(() => {
+    if (!p || seededFor === project.folder) return;
+    seededFor = project.folder;
+    picked = SECTIONS.filter((id) => p.chosen.includes(id));
+    topN = p.top_n; clips = p.clips;
+    const wanted = new Set(p.species.map((x) => x.toLowerCase()));
+    which = !wanted.size || wanted.has('all') ? 'all' : 'some';
+    species = which === 'some'
+      ? p.species_list.filter((x) => [x.scientific_name, x.common_name, `${x.scientific_name}_${x.common_name}`].some((n) => wanted.has(n.toLowerCase()))).map((x) => x.scientific_name)
+      : [];
+  });
+  // keep the choices in config.yml, so the next report (also one made in R) starts from them
+  let keptNote = $state('');
+  let keptProblem = $state('');
+  async function keep() {
+    keptNote = '';
+    keptProblem = await saveChanges([
+      { section: 'report', key: 'sections', value: [...picked] },
+      { section: 'report', key: 'species', value: which === 'some' ? [...species] : 'all' },
+      { section: 'report', key: 'top_n', value: Number(topN) },
+      { section: 'report', key: 'clips', value: clips }
+    ]);
+    if (!keptProblem) keptNote = t('report.kept');
+  }
+  const togglePick = (id: string, on: boolean) => (picked = SECTIONS.filter((x) => (x === id ? on : picked.includes(x))));
+  const sectionList = $derived(p ? SECTIONS.filter((id) => id in p.sections).map((id) => ({ id, missing: p.sections[id] })) : []);
+  const optionsOk = $derived(
+    picked.some((id) => p?.sections[id] === '') && (which === 'all' || species.length > 0) && Number.isInteger(Number(topN)) && Number(topN) >= 1
   );
   const fileLabel: Record<string, string> = { html: 'HTML', excel: 'Excel' };
 
@@ -67,13 +101,29 @@
       <Card title={t('report.contentsTitle')} hint={t('report.contentsHint')}>
         <ul class="sections">
           {#each sectionList as s (s.id)}
-            <li class:off={!s.included}>
-              <span class="mark">{#if s.included}<Icon name="check" size={14} />{:else}–{/if}</span>
-              <span class="name">{t(`report.sections.${s.id}`)}</span>
-              <span class="note">{s.included ? t('report.included') : t(`report.missing.${s.id}`)}</span>
+            <li class:off={!!s.missing}>
+              <label>
+                <input type="checkbox" checked={picked.includes(s.id) && !s.missing} disabled={!!s.missing}
+                  onchange={(e) => togglePick(s.id, e.currentTarget.checked)} />
+                <span class="name">{t(`report.sections.${s.id}`)}</span>
+                <span class="note">{s.missing ? s.missing.replace(/ \(Stages?[^)]*\)/, '') : t(`report.about.${s.id}`)}</span>
+              </label>
             </li>
           {/each}
         </ul>
+        {#if p.species_list.length > 1}
+          <Pills label={t('report.whichSpecies')} bind:value={which} options={[
+            { value: 'all', label: t('report.speciesAll') }, { value: 'some', label: t('report.speciesSome') }
+          ]} />
+          {#if which === 'some'}<SpeciesPicker species={p.species_list} bind:selected={species} warnAbove={Infinity} />{/if}
+        {/if}
+        <label class="inline">{t('report.topN')} <input class="input small" type="number" min="1" max="200" bind:value={topN} /></label>
+        <label class="check-line"><input type="checkbox" bind:checked={clips} disabled={!wantHtml} /> {t('report.clips')}</label>
+        <div class="keep">
+          <Button size="sm" onclick={keep} disabled={writing || !optionsOk}>{t('report.keep')}</Button>
+          {#if keptNote}<span class="muted">{keptNote}</span>{/if}
+          {#if keptProblem}<span class="problem">{keptProblem}</span>{/if}
+        </div>
       </Card>
 
       {#if p.top_species.length}
@@ -104,8 +154,9 @@
         </label>
         <p class="muted">{p.calibrated?.exists ? t('report.probHave', { when: p.calibrated.updated ?? '' }) : t('report.probNone')}</p>
         <p class="muted">{t('report.pdfTip')}</p>
-        <Button variant="primary" size="lg" full onclick={() => writeReport(project.folder, chosen, wantProbabilities && !!p.calibrated?.exists)}
-          disabled={writing || !chosen.length}>
+        <Button variant="primary" size="lg" full onclick={() => writeReport(project.folder, chosen, wantProbabilities && !!p.calibrated?.exists,
+          { sections: [...picked], species: which === 'some' ? [...species] : ['all'], top_n: Number(topN), clips })}
+          disabled={writing || !chosen.length || !optionsOk}>
           {writing ? t('report.writing') : t('report.create')}
         </Button>
         {#if report.message}<p class="problem">{report.message}</p>{/if}
@@ -148,15 +199,16 @@
   aside { flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-4); }
 
   .sections { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-  .sections li { display: flex; align-items: center; gap: var(--space-3); min-height: 40px; border-bottom: 1px solid var(--line); font-size: var(--text-sm); }
+  .sections li { border-bottom: 1px solid var(--line); font-size: var(--text-sm); }
   .sections li:last-child { border-bottom: 0; }
-  .mark { width: 22px; height: 22px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center;
-    background: var(--accent-tint); color: var(--accent-ink); font-weight: var(--weight-bold); flex: none; }
-  .off .mark { background: var(--soft); color: var(--muted); }
-  .name { font-weight: var(--weight-medium); min-width: 160px; }
+  .sections label { display: flex; align-items: center; gap: var(--space-3); min-height: 44px; cursor: pointer; }
+  .sections input { width: 18px; height: 18px; margin: 0; flex: none; }
+  .name { font-weight: var(--weight-medium); min-width: 170px; }
   .off .name { color: var(--muted); }
   .note { color: var(--muted); }
-
+  .keep { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+  .inline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); font-size: var(--text-sm); }
+  .small { width: 90px; }
 
   .checks { display: flex; flex-direction: column; }
   .checks label { display: flex; align-items: center; gap: var(--space-3); min-height: 40px; cursor: pointer; font-size: var(--text-sm); }

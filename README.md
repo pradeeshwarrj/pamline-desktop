@@ -28,7 +28,7 @@ report.
 `Workflow C (Training)`: label sounds on spectrograms, cut them into training
 clips and train your own BirdNET classifier, then use it in Workflow A.
 
-**Version 1.3.0** matches pamline 1.3.1. It runs detection on BirdNET 1.7 (LiteRT for BirdNET 2.4 and your own classifiers, ONNX Runtime for BirdNET 3.0; no TensorFlow in the engine) and adds the official BirdNET 3.0 model. Version 1.2.0 added Workflow C: a Label step to draw
+**Version 1.4.0** matches pamline 1.4.0. It estimates precision more fairly, shows what still needs review, lets several people review the same project, can calibrate all species together, and has a new report. Version 1.3.0 runs detection on BirdNET 1.7 (LiteRT for BirdNET 2.4 and your own classifiers, ONNX Runtime for BirdNET 3.0; no TensorFlow in the engine) and adds the official BirdNET 3.0 model. Version 1.2.0 added Workflow C: a Label step to draw
 and name boxes on spectrograms (or import Raven, Audacity and CSV tables), a
 Clips step that cuts one folder of clips per label, and a Train step that trains
 a classifier with BirdNET-Analyzer 3.0 and shows how well it finds each species.
@@ -52,9 +52,11 @@ BirdNET, ffmpeg and pandoc, so users install nothing else.
 - **Batch BirdNET detection** with progress, stop and resume; BirdNET's global
   model, the official BirdNET 3.0 or your own classifier
 - **Interactive validation** with the spectrogram (colour schemes, time and
-  frequency zoom) and precision by species and confidence
-- **Threshold calibration** from your validation verdicts, one score per species
-- **Occupancy detection histories** and input for occupancy models
+  frequency zoom) and precision by species and confidence, a list of what still needs review, and
+  several reviewers if you want them, also on other computers
+- **Threshold calibration** from your validation verdicts, one score per species,
+  from a model for each species or one shared by all of them
+- **Occupancy detection histories** for the species you choose, and input for occupancy models
 - **Activity, richness and diversity**: activity patterns, a date-by-hour heatmap,
   species accumulation and Chao2
 - **Soundscape indices** in R or, faster, in Python (maad), with diel profiles and
@@ -154,12 +156,12 @@ records the project folder, so the paths inside still work.
 | Both | **Filter** | `pam_filter_audio()` | High-pass filter against wind and traffic noise, with progress, stop and continue |
 | A | **Detect** | `pam_detect()` | Runs BirdNET on all recordings in parallel batches; progress is saved after every batch, so a stopped run continues where it stopped |
 | A | **Process** | `pam_process_detections()` | Cleans the detections: merges overlaps, applies confidence, species and date rules |
-| A | **Validate** | `pam_validation_draw()`, `pam_validation_export()`, `pam_validation_metrics()` | Draws events for review (stratified, random or rare species), shows the clip and its spectrogram, and calculates precision by species and confidence |
+| A | **Validate** | `pam_validation_draw()`, `pam_validation_export()`, `pam_validation_metrics()` | Draws events for review (by confidence, by day, at random or rare species) and says how many before it draws, shows the clip and its spectrogram, calculates precision by species and confidence and lists what still needs review; several people can review, here or on other computers |
 | A | **Recall** | `pam_recall_draw()`, `pam_recall_export()`, `pam_recall_report()` | Draws random segments of the recordings whatever BirdNET found, shows each with its spectrogram so you can write down every species you hear (BirdNET's detections are never shown), and compares your list with the detections to give recall and precision by species and confidence threshold |
 | A | **Calibrate** | `pam_calibrate()` | Uses your verdicts to find, for each species, the BirdNET score above which a detection is correct with the chance you choose, and lets Process use those thresholds |
 | A | **Occupancy** | `pam_build_occupancy()` | Builds a detection history per species and the input for occupancy models |
 | A | **Activity** | `pam_activity()`, `pam_activity_grid()`, `pam_richness()` | Activity patterns by hour, day, week or month, a date-by-hour heatmap and species richness (accumulation with the Chao2 estimate, richness per site), with pictures and tables |
-| A | **Report** | `pam_report()` | Writes an HTML report and an Excel workbook |
+| A | **Report** | `pam_report()` | Writes an HTML report (key findings, methods, data quality, figures, and the soundscape results when there are any) and an Excel workbook; you choose the sections and species |
 | A | **Export** | `pam_export_pamdp()`, `pam_export_darwincore()` | Writes the results as a pamDP data package or as Darwin Core (a table, or a full archive for GBIF), with title, license and the people behind the dataset |
 | B | **Soundscape** | `pam_soundscape_run()` | Computes the chosen acoustic indices per recording in batches, in R or in Python (maad), with progress, stop and continue; results made with other settings are moved to an `old_*` folder, not mixed in |
 | B | **Visualize** | `pam_soundscape_run_vis()` | Makes 24-hour diel plots, day and night comparisons (box-and-whisker plots) and an HTML report; works on the recordings analysed so far |
@@ -412,7 +414,7 @@ you use pamline Desktop in your work (this is the same text that
 `citation("pamline")` prints in R):
 
 > Pradeeshwar, R. J. and Babu, S. (2026). *pamline: End-to-End
-> Passive Acoustic Monitoring Workflow*. R package version 1.3.0.
+> Passive Acoustic Monitoring Workflow*. R package version 1.4.0.
 > <https://pradeeshwarrj.github.io/pamline/>
 
 If you ran the BirdNET detection step, please also cite BirdNET:
@@ -429,7 +431,7 @@ format and checksums in `species_list.json`.
 To cite the app itself, use the "Cite this repository" button on GitHub (it reads
 [`CITATION.cff`](CITATION.cff)), or:
 
-> Pradeeshwar, R. J. and Babu, S. (2026). *pamline Desktop* (version 1.3.0)
+> Pradeeshwar, R. J. and Babu, S. (2026). *pamline Desktop* (version 1.4.0)
 > [Computer software]. <https://github.com/pradeeshwarrj/pamline-desktop>
 
 In your methods, please also name the versions you used (**Save diagnostics**

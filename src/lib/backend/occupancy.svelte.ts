@@ -13,11 +13,17 @@ export interface OccupancySettings {
   min_detections: number;
   min_confidence: number;
   thresholds_file: string | null;
+  /** "all", "none" or the chosen names (occupancy: species) */
+  species?: string[];
+  detection?: 'threshold' | 'p_correct';
+  p_min?: number;
 }
 
 export interface SpeciesSummary {
   species: string;
-  threshold_used: number;
+  /** null when the calibrated probability decides */
+  threshold_used: number | null;
+  detection_rule?: string;
   n_sites: number;
   n_occasions: number;
   n_sites_detected: number;
@@ -37,6 +43,8 @@ export interface OccupancyInfo {
   dir: string;
   updated?: string;
   settings: OccupancySettings;
+  /** the species of the cleaned detections, most detected first */
+  species?: { scientific_name: string; common_name: string; events: number }[];
   summary?: SpeciesSummary[];
   histories?: History[];
   site_covariates?: string[];
@@ -61,6 +69,18 @@ export interface ModelInput {
   files: string[] | string;
 }
 
+/** The choices of the screen; they are saved in config.yml when something is built with them. */
+export interface OccupancyChoices { species: string | string[]; detection: 'threshold' | 'p_correct'; p_min: number }
+
+/** Tables for occupancy models with false positives (pam_export_occupancy_fp). */
+export interface FalsePositiveTables {
+  dir: string;
+  summary: { scientific_name: string; n_sites: number; n_occasions: number; n_none: number; n_uncertain: number; n_confirmed: number; n_rejected: number }[];
+  n_verdicts: number;
+  fp_type: number[];
+  files: string[] | string;
+}
+
 export const occupancy = $state({
   status: 'idle' as 'idle' | 'loading' | 'building' | 'ready' | 'failed',
   info: null as OccupancyInfo | null,
@@ -69,7 +89,10 @@ export const occupancy = $state({
   selected: '' as string,
   modelStatus: 'idle' as 'idle' | 'running' | 'failed',
   model: null as ModelInput | null,
-  modelMessage: ''
+  modelMessage: '',
+  fpStatus: 'idle' as 'idle' | 'running' | 'failed',
+  fp: null as FalsePositiveTables | null,
+  fpMessage: ''
 });
 
 const asList = (x: string[] | string | undefined) => (Array.isArray(x) ? x : x ? [x] : []);
@@ -104,15 +127,36 @@ export async function loadOccupancy(project: string) {
   }
 }
 
-export async function buildOccupancy(project: string) {
+export async function buildOccupancy(project: string, choices: OccupancyChoices) {
   occupancy.status = 'building';
   occupancy.message = '';
   occupancy.model = null;
   try {
-    absorb(await runJob({ job: 'occupancy_build', project }), true);
+    absorb(await runJob({ job: 'occupancy_build', project, occupancy: choices }), true);
   } catch (e) {
     occupancy.status = 'failed';
     occupancy.message = String(e);
+  }
+}
+
+/** Write the tables for occupancy models that allow false positives. */
+export async function exportFalsePositive(project: string, choices: OccupancyChoices) {
+  occupancy.fpStatus = 'running';
+  occupancy.fpMessage = '';
+  occupancy.fp = null;
+  try {
+    const events = await runJob({ job: 'occupancy_fp', project, occupancy: choices });
+    const found = events.find((e) => e.type === 'occupancy_fp');
+    if (found && events.find((e) => e.type === 'finished')?.status === 'ok') {
+      occupancy.fp = found as unknown as FalsePositiveTables;
+      occupancy.fpStatus = 'idle';
+    } else {
+      occupancy.fpStatus = 'failed';
+      occupancy.fpMessage = failureMessage(events, 'Writing the tables failed.');
+    }
+  } catch (e) {
+    occupancy.fpStatus = 'failed';
+    occupancy.fpMessage = String(e);
   }
 }
 

@@ -44,6 +44,7 @@
     transition: opacity 0.15s, background 0.15s;
   }
   .btn:hover { opacity: 0.88; }
+  .btn:disabled { opacity: 0.45; cursor: default; }
   .sm { min-height: 36px; padding: 0 var(--space-3); font-size: var(--text-sm); font-weight: var(--weight-medium); border-radius: var(--radius-md); }
   .lg { min-height: 48px; padding: 0 var(--space-6); }
   .full { width: 100%; }

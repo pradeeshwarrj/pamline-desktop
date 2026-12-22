@@ -112,3 +112,24 @@ screen or in text.
 BirdNET v2.4's model is not redistributed: `download_model.py` fetches the Zenodo zip (`audio-model.tflite` + `labels/`),
 checks sizes, writes `model.json`, and only then replaces the previous copy. It retries connection failures and 5xx
 answers 4 times (5, 10, 15 s). The official BirdNET 3.0 (1.3.0) is downloaded by pamline's Python script (`job_model_download_v3`); the old V3.0 preview was dropped.
+
+## Review, calibration, occupancy and report in 1.4.0
+
+- **Number of events before the draw**: `validation_preview` asks pamline for the size of the draw without drawing or
+  writing anything. `DrawEvents.svelte` calls it when a choice changes. `validation_round_args()` turns the screen's
+  choices into the arguments of both the preview and the draw, so the two cannot differ.
+- **Precision** comes from pamline's weighted estimate. `job_validation_metrics` counts a clip as checked only when it has
+  a verdict: a clip the reviewers disagree on is not counted until it is settled.
+- **Several reviewers** are off until someone names them (`validation: reviewers`). Each reviewer's answers are in
+  `validation_results_<name>.csv`; Rust writes only `validation_results.csv` and names of that form
+  (`is_results_file_name` in `validation.rs`). `review_as` in the job says who is reviewing, `settle` shows only the
+  disagreements. `validation_share` divides the clips, `validation_packs` writes one zip per reviewer and
+  `validation_import` reads the files that come back.
+- **Shared calibration** (`calibration: engine: hierarchical`) needs lme4. When pamline cannot use the shared model it says why
+  in a log message, not in an R warning; `job_calibrate` catches that message and shows it.
+- **Species for detection histories**: the choice is saved under `occupancy:` in `config.yml`, so a build from R gives
+  the same result.
+- **Report**: `report_preview` lists every section with the reason when it would be empty. "Keep these choices" writes
+  `report: sections, species, top_n, clips`.
+- In R, never give `pd_emit()` a field called `type`: that is the name of the event itself (the false-positive export uses
+  `fp_type`).

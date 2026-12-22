@@ -43,13 +43,13 @@ still <- wanted[!vapply(wanted, requireNamespace, logical(1), quietly = TRUE)]
 if (length(still)) stop("Could not install: ", paste(still, collapse = ", "))
 
 # pamline itself, from GitHub (pure R, so no compiler is needed).
-# Pinned to the 1.3.1 release (tag v1.3.1) so every build gets exactly the same pamline.
+# Pinned to the 1.4.0 release (tag v1.4.0) so every build gets exactly the same pamline.
 # A tag can be moved, so the commit the tag must point to is written down too, and the
 # build stops if the downloaded archive is from any other commit.
-# To use a newer pamline, change both lines: the release tag (for example "@v1.4.0")
-# and its commit (`git rev-parse v1.4.0^{commit}` in the pamline folder).
-PAMLINE_VERSION <- "pradeeshwarrj/pamline@v1.3.1"  # 1.3.1
-PAMLINE_COMMIT  <- "89414efcf7c72aeee274606673d2de5c7cc75698"  # what v1.3.1 points to
+# To use a newer pamline, change both lines: the release tag (for example "@v1.5.0")
+# and its commit (`git rev-parse v1.5.0^{commit}` in the pamline folder).
+PAMLINE_VERSION <- "pradeeshwarrj/pamline@v1.4.0"  # 1.4.0
+PAMLINE_COMMIT  <- "ee02964c25ed718122816a129a29de5cfe3e8467"  # what v1.4.0 points to
 ref <- Sys.getenv("PAMLINE_REF", PAMLINE_VERSION)
 # a different PAMLINE_REF (testing another version) is checked only if PAMLINE_COMMIT is given too
 commit <- Sys.getenv("PAMLINE_COMMIT", if (identical(ref, PAMLINE_VERSION)) PAMLINE_COMMIT else "")

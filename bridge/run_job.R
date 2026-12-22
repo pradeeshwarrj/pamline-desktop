@@ -318,6 +318,9 @@ EDITABLE <- list(
   list("occupancy", "occasion_length_days", "integer"),
   list("occupancy", "min_effort_hours", "number"),
   list("occupancy", "min_detections", "integer"),
+  list("occupancy", "species", "list"),            # "all", "none" or the names of the chosen species
+  list("occupancy", "detection", "choice"),        # what counts as a detection: "threshold" or "p_correct"
+  list("occupancy", "p_min", "number"),
   list("occupancy", "run_id", "text"),
   list("soundscape", "enabled", "boolean"),
   list("soundscape", "engine", "text"),             # "r" or "maad"
@@ -334,6 +337,10 @@ EDITABLE <- list(
   list("report", "author", "text"),
   # ---- the rest of pamline's settings (shown under "More settings") ----
   list("report", "formats", "list"),
+  list("report", "sections", "list"),
+  list("report", "top_n", "integer"),
+  list("report", "species", "list"),
+  list("report", "clips", "boolean"),
   list("deployments", "has_header", "boolean"),
   list("deployments", "grid_prefix", "text"),
   list("deployments", "date_format", "text"),
@@ -358,6 +365,15 @@ EDITABLE <- list(
   list("validation", "bands", "list"),
   list("validation", "source", "choice"),         # which events a round draws from: "auto", "pool" or "species_list"
   list("validation", "n_per_cell", "integer"),
+  list("validation", "min_judged_per_cell", "integer"),
+  list("validation", "max_ci_width", "number"),
+  list("validation", "occasion_unit", "choice"),        # by-day rounds: "day", "recording" or "segment"
+  list("validation", "occasion_threshold", "number"),
+  list("validation", "occasion_strata", "list"),        # "site", "month", both or none
+  list("validation", "n_occasions_per_stratum", "integer"),
+  list("validation", "reviewers", "list"),              # several reviewers (optional) and the share everyone reviews
+  list("validation", "overlap", "number"),
+  list("validation", "consensus", "choice"),            # "all_agree" or "majority"
   list("validation", "rare_max_events", "integer"),
   list("validation", "rare_n", "integer"),
   list("validation", "clip_pad_s", "number"),
@@ -383,6 +399,8 @@ EDITABLE <- list(
   list("calibration", "min_per_class", "integer"),
   list("calibration", "own_max_p", "number"),
   list("calibration", "score_scale", "choice"),
+  list("calibration", "engine", "choice"),              # "per_species" or "hierarchical" (one model shared by all species)
+  list("calibration", "min_judged_shared", "integer"),
   list("qc", "gap_tolerance_s", "number"),
   list("qc", "header_chunk_size", "integer"),
   list("birdnet", "chunk_size", "integer"),
@@ -842,14 +860,26 @@ occupancy_settings <- function(cfg) {
        min_effort_hours = oc$min_effort_hours %||% 2,
        min_detections = oc$min_detections %||% 10,
        min_confidence = cfg$processing$min_confidence %||% 0.5,
-       thresholds_file = cfg$processing$species_thresholds_file)
+       thresholds_file = cfg$processing$species_thresholds_file,
+       species = I(as.character(unlist(oc$species %||% "all"))),
+       detection = oc$detection %||% "threshold", p_min = oc$p_min %||% 0.5)
+}
+
+# The species of the cleaned detections, most detected first, for the species list of the Occupancy screen.
+occupancy_species <- function(cfg) {
+  f <- file.path(cfg$paths$detections, occupancy_run_id(cfg), "processed", "detections_clean.csv")
+  if (!file.exists(f)) return(list())
+  dt <- data.table::fread(f, select = intersect(c("scientific_name", "common_name"), names(data.table::fread(f, nrows = 0L))))
+  if (!nrow(dt) || !"scientific_name" %in% names(dt)) return(list())
+  if (!"common_name" %in% names(dt)) dt[, common_name := scientific_name]
+  dt[, .(events = .N, common_name = common_name[1]), by = scientific_name][order(-events, scientific_name)]
 }
 
 # Send the detection histories and summary pamline wrote.
 emit_occupancy <- function(cfg) {
   dir <- occupancy_dir(cfg)
   summary_path <- file.path(dir, "occupancy_summary.csv")
-  base <- list(dir = dir, settings = occupancy_settings(cfg))
+  base <- list(dir = dir, settings = occupancy_settings(cfg), species = occupancy_species(cfg))
   if (!file.exists(summary_path)) {
     do.call(pd_emit, c(list("occupancy", available = FALSE), base))
     return(invisible(FALSE))
@@ -877,7 +907,27 @@ emit_occupancy <- function(cfg) {
   invisible(TRUE)
 }
 
+# The choices of the Occupancy screen (species, what counts as a detection): saved in config.yml, so the histories,
+# the counts and the report made later use the same ones. Returns the settings read again, or a failed result.
+occupancy_choices <- function(cfg) {
+  want <- job$occupancy
+  if (!length(want)) return(list(status = "ok", cfg = cfg))
+  species <- as.character(unlist(want$species))
+  if (!length(species)) return(list(status = "failed", message = "Choose at least one species, or choose All or None."))
+  changes <- list(list(section = "occupancy", key = "species",
+                       value = if (length(species) == 1 && tolower(species) %in% c("all", "none")) tolower(species) else as.list(species)))
+  if (length(want$detection)) changes <- c(changes, list(list(section = "occupancy", key = "detection", value = want$detection)))
+  if (length(want$p_min)) changes <- c(changes, list(list(section = "occupancy", key = "p_min", value = as.numeric(want$p_min))))
+  job$changes <<- changes
+  saved <- job_config_save(cfg)
+  if (!identical(saved$status, "ok")) return(saved)
+  list(status = "ok", cfg = pam_config_read(found$config))
+}
+
 job_occupancy_build <- function(cfg) {
+  chosen <- occupancy_choices(cfg)
+  if (!identical(chosen$status, "ok")) return(chosen)
+  cfg <- chosen$cfg
   run <- occupancy_run_id(cfg)
   pd_emit("stage", stage = "occupancy", label = "Building detection histories", run_id = run)
   res <- with_log_events(pam_run_stage("06_occupancy", pam_build_occupancy, cfg, run_id = run, force = TRUE))
@@ -888,6 +938,23 @@ job_occupancy_build <- function(cfg) {
                 message = "No species had enough detections. Lower occupancy: min_detections in config.yml, or check the cleaned detections."))
   }
   emit_occupancy(cfg)
+  list(status = "ok")
+}
+
+# Tables for occupancy models that allow false positives (pam_export_occupancy_fp): detections a reviewer confirmed,
+# detections nobody checked, and surveyed occasions without any.
+job_occupancy_fp <- function(cfg) {
+  chosen <- occupancy_choices(cfg)
+  if (!identical(chosen$status, "ok")) return(chosen)
+  cfg <- chosen$cfg
+  run <- occupancy_run_id(cfg)
+  out <- file.path(cfg$paths$outputs, "occupancy_fp")
+  pd_emit("stage", stage = "occupancy_fp", label = "Writing the false-positive tables", run_id = run)
+  res <- with_log_events(pam_run_stage("09_occupancy_fp", pamline::pam_export_occupancy_fp, cfg, run_id = run, out_dir = out))
+  if (res$status != "ok") return(list(status = "failed", message = "Writing the tables failed; see the log."))
+  x <- res$result
+  pd_emit("occupancy_fp", dir = out, summary = x$summary, n_verdicts = nrow(x$verdicts),
+          fp_type = as.integer(x$type), files = basename(x$files))
   list(status = "ok")
 }
 
@@ -1170,6 +1237,15 @@ report_add_probabilities <- function(cfg, files) {
   list(added = added, skipped = skipped, n_species = nrow(tbl))
 }
 
+# The species the report can be limited to, most detected first.
+report_species <- function(d) {
+  x <- d$species_counts
+  if (is.null(x) || !NROW(x)) return(list())
+  x <- data.table::as.data.table(x)
+  parts <- strsplit(as.character(x$species), "_", fixed = TRUE)
+  lapply(seq_len(nrow(x)), function(i) list(scientific_name = parts[[i]][1], common_name = utils::tail(parts[[i]], 1), events = x$events[i]))
+}
+
 # Headline numbers and which report sections have data.
 job_report_preview <- function(cfg) {
   run <- cfg$birdnet$run_id
@@ -1185,6 +1261,12 @@ job_report_preview <- function(cfg) {
     col <- intersect(c("site_id", "grid"), names(eff))
     if (length(col)) data.table::uniqueN(eff[[col[1]]]) else NA
   } else NA
+  # each section of pamline's report: "" when it has data, otherwise what is missing
+  plan <- if (is.null(d)) NULL else pamline:::pam_report_plan(d)
+  ids <- pamline:::pam_report_sections()
+  sections <- stats::setNames(lapply(ids, function(id) {
+    if (is.null(plan)) "nothing to report yet" else if (id %in% plan$show) "" else as.character(plan$missing[[id]])
+  }), ids)
   pd_emit("report_preview",
           run_id = run,
           title = cfg$report$title %||% "PAM Workflow Report",
@@ -1194,10 +1276,9 @@ job_report_preview <- function(cfg) {
           pandoc = isTRUE(tryCatch(rmarkdown::pandoc_available("2.0"), error = function(e) FALSE)),
           numbers = list(effort_hours = hours, sites = sites,
                          events = n(d$detections), species = n(d$species_counts)),
-          sections = list(effort = has(d$effort), detections = has(d$species_counts),
-                          richness = has(d$richness_sites), activity = has(d$activity_hour) || has(d$activity_week),
-                          validation = has(d$precision) || has(d$recall) || has(d$thresholds),
-                          occupancy = has(d$occupancy)),
+          sections = sections, chosen = I(as.character(unlist(cfg$report$sections %||% names(sections)))),
+          top_n = cfg$report$top_n %||% 12, clips = isTRUE(cfg$report$clips %||% TRUE),
+          species = I(as.character(unlist(cfg$report$species %||% "all"))), species_list = report_species(d),
           top_species = if (has(d$species_counts)) utils::head(d$species_counts, 10) else list(),
           calibrated = calibrated_info(cfg),
           files = report_files(cfg, run))
@@ -1209,9 +1290,14 @@ job_report <- function(cfg) {
   # PDF is not offered by the app (pamline's PDF needs LaTeX, which is not bundled)
   formats <- intersect(unlist(job$formats) %||% c("html", "excel"), c("html", "excel"))
   if (!length(formats)) return(list(status = "failed", message = "Choose at least one format."))
+  args <- list(run_id = run, formats = formats, force = TRUE)
+  opt <- job$report   # the choices of the screen; without them, config.yml
+  if (length(opt$sections)) args$sections <- as.character(unlist(opt$sections))
+  if (length(opt$top_n)) args$top_n <- as.integer(opt$top_n)
+  if (length(opt$species)) args$species <- as.character(unlist(opt$species))
+  if (length(opt$clips)) args$clips <- isTRUE(opt$clips)
   pd_emit("stage", stage = "report", label = "Writing the report", formats = formats)
-  res <- with_log_events(pam_run_stage("08_report", pam_report, cfg, run_id = run,
-                                       formats = formats, force = TRUE))
+  res <- with_log_events(do.call(pam_run_stage, c(list("08_report", pam_report, cfg), args)))
   if (res$status != "ok") return(list(status = "failed", message = "Writing the report failed; see the log."))
   files <- report_files(cfg, run)
   written <- normalizePath(as.character(unlist(res$result)), winslash = "/", mustWork = FALSE)
@@ -1259,8 +1345,13 @@ model_labels_source <- function(cfg, info) {
 
 # Everything the review screen needs: the samples ready to review, in the
 # same blind (shuffled) order as pamline's Shiny app, plus earlier answers.
+#
+# A review shared by several reviewers (pam_validation_assign) has one verdict file per person: the job names
+# who is reviewing (`review_as`) and gets that person's clips only, or asks for the clips the reviewers disagree
+# on (`settle`). Without a known name no clips are sent and the screen asks who is reviewing.
 emit_validation_state <- function(cfg, with_pool = FALSE) {
   vdir <- validation_dir(cfg)
+  team <- validation_team(cfg, as.character(job$review_as %||% "")[1], isTRUE(job$settle))
   samples_path <- file.path(vdir, "validation_samples.csv")
   results_path <- file.path(vdir, "validation_results.csv")
   clip_dir <- file.path(vdir, "clips"); spec_dir <- file.path(vdir, "spectrograms")
@@ -1276,7 +1367,9 @@ emit_validation_state <- function(cfg, with_pool = FALSE) {
 
   vc <- cfg$validation
   common <- list(val_dir = vdir, clips_dir = clip_dir, specs_dir = spec_dir,
-                 results_path = results_path,
+                 results_path = team$results_path %||% results_path, team = team$info,
+                 n_occasions_per_stratum = vc$n_occasions_per_stratum %||% 10,
+                 occasion_threshold = vc$occasion_threshold %||% 0.5, occasion_unit = vc$occasion_unit %||% "day",
                  show_confidence = isTRUE(vc$show_confidence),
                  reviewer = vc$reviewer %||% "",
                  bands = unlist(vc$bands), n_per_cell = vc$n_per_cell,
@@ -1293,6 +1386,7 @@ emit_validation_state <- function(cfg, with_pool = FALSE) {
     "recording_date", "detection_datetime", "band", "clip_file", "spec_file")))
   ready <- file.exists(file.path(clip_dir, samples$clip_file)) &
     file.exists(file.path(spec_dir, samples$spec_file))
+  if (!is.null(team)) ready <- ready & samples$sample_id %in% team$sample_ids
   shown <- samples[ready]
   order_ids <- if (nrow(shown)) shown$sample_id[withr::with_seed(1, sample.int(nrow(shown)))] else integer()
   shown <- shown[match(order_ids, shown$sample_id)]
@@ -1300,7 +1394,7 @@ emit_validation_state <- function(cfg, with_pool = FALSE) {
                       "confidence", "band", "grid", "recorder", "detection_datetime", "filename",
                       "clip_file", "spec_file", "clip_dur_s", "event_offset_s", "event_end_offset_s"),
                     names(shown))
-  results <- if (file.exists(results_path)) {
+  results <- if (!is.null(team)) team$results else if (file.exists(results_path)) {
     r <- data.table::fread(results_path, colClasses = list(
       character = c("verdict", "true_species", "note", "reviewer", "reviewed_at")))
     unique(r, by = "sample_id", fromLast = TRUE)
@@ -1313,18 +1407,113 @@ emit_validation_state <- function(cfg, with_pool = FALSE) {
                           labels = unique(c(model_labels(cfg), samples$species))), common))
 }
 
+# Who shares the review and how far each person is, with the clips, verdicts and file of the chosen reviewer
+# (or of the clips to settle). NULL when one person reviews everything.
+validation_team <- function(cfg, reviewer = "", settle = FALSE) {
+  p <- pamline:::pam_review_paths(cfg, cfg$birdnet$run_id)
+  who <- pamline:::pam_read_assignments(p)
+  if (is.null(who) || !nrow(who)) return(NULL)
+  people <- unique(who$reviewer)
+  agree <- pamline::pam_reviewer_agreement(cfg)
+  votes <- pamline:::pam_team_verdicts(p, who)
+  rule <- cfg$validation$consensus %||% "all_agree"
+  open <- pamline:::pam_combine_verdicts(votes, rule)
+  open <- open$sample_id[open$verdict == "disagreement"]
+  settled <- pamline:::pam_read_verdicts(p$adjudicated)
+  one_each <- function(x) if (is.null(x)) data.table::data.table() else unique(x, by = "sample_id", fromLast = TRUE)
+  known <- reviewer %in% people
+  settle <- settle && length(open) > 0
+  info <- list(reviewers = agree$progress, overlap = cfg$validation$overlap %||% 0.1,
+               n_shared = data.table::uniqueN(who$sample_id[who$shared]),
+               n_open = length(setdiff(open, settled$sample_id)), n_disagreed = length(open),
+               consensus = rule, current = if (known) reviewer else "", settle = settle,
+               opinions = if (settle) votes[sample_id %in% open, .(sample_id, reviewer, verdict, true_species, note)] else list(),
+               packs_dir = if (length(list.files(p$packs, pattern = "[.]zip$"))) p$packs else NULL)
+  if (settle) return(list(info = info, sample_ids = open, results_path = p$adjudicated, results = one_each(settled)))
+  if (!known) return(list(info = info, sample_ids = integer(), results_path = p$results, results = data.table::data.table()))
+  file <- pamline:::pam_reviewer_file(p, reviewer)
+  list(info = info, sample_ids = who$sample_id[who$reviewer == reviewer], results_path = file,
+       results = one_each(pamline:::pam_read_verdicts(file)))
+}
+
 job_validation_state <- function(cfg) {
   emit_validation_state(cfg, with_pool = isTRUE(job$with_pool))
   list(status = "ok")
 }
 
 # Draw a new round of events, then make their clips and spectrograms.
+# The choices of the "Choose events" card as arguments of pam_validation_draw() / pam_validation_preview().
+validation_round_args <- function() {
+  args <- list(strategy = job$strategy %||% "stratified")
+  for (k in c("n", "n_per_cell", "n_occasions")) if (length(job[[k]])) args[[k]] <- as.integer(job[[k]])
+  if (length(job$species)) args$species <- as.character(unlist(job$species))
+  args
+}
+
+# How many events the round would draw, before anything is drawn or written.
+job_validation_preview <- function(cfg) {
+  pv <- tryCatch(suppressMessages(do.call(pamline::pam_validation_preview, c(list(cfg), validation_round_args()))),
+                 error = function(e) e)
+  if (inherits(pv, "error")) return(list(status = "failed", message = conditionMessage(pv)))
+  cells <- pv$cells
+  by_species <- cells[, .(common_name = if ("common_name" %in% names(cells)) common_name[1] else scientific_name[1],
+                          n_pool = sum(n_pool), n_drawn = sum(n_drawn), n_new = sum(n_new)), by = scientific_name]
+  data.table::setorder(by_species, -n_new, scientific_name)
+  pd_emit("validation_preview", n_new = pv$n_new, n_species = pv$n_species, n_drawn = pv$n_drawn, n_waiting = pv$n_waiting,
+          n_total = pv$n_total, n_left = pv$n_left, source = pv$source, species = by_species,
+          occasions = if (is.null(pv$occasions)) list() else pv$occasions)
+  list(status = "ok")
+}
+
+# Share the review among several people: the names and the overlap are kept in config.yml, so later rounds are shared too.
+job_validation_share <- function(cfg) {
+  people <- unique(trimws(as.character(unlist(job$reviewers))))
+  people <- people[nzchar(people)]
+  overlap <- suppressWarnings(as.numeric(job$overlap %||% 0.1))
+  if (length(people) < 2) return(list(status = "failed", message = "Give the names of at least two reviewers."))
+  if (length(overlap) != 1 || is.na(overlap) || overlap < 0 || overlap > 1) {
+    return(list(status = "failed", message = "The share everyone reviews must be from 0 to 100 percent."))
+  }
+  res <- with_log_events(pam_run_stage("05_validation", function(cfg) {
+    pamline::pam_validation_assign(cfg, reviewers = people, overlap = overlap, reassign = TRUE)
+  }, cfg))
+  if (res$status != "ok") return(list(status = "failed", message = "Sharing the clips failed; see the log."))
+  job$changes <<- list(list(section = "validation", key = "reviewers", value = as.list(people)),
+                       list(section = "validation", key = "overlap", value = overlap))
+  saved <- job_config_save(cfg)
+  if (!identical(saved$status, "ok")) return(saved)
+  emit_validation_state(pam_config_read(found$config))
+  list(status = "ok")
+}
+
+# One zip per reviewer (clips, pictures and the offline page review.html) to review on another computer.
+job_validation_packs <- function(cfg) {
+  pd_emit("stage", stage = "packs", label = "Making review packs")
+  who <- as.character(unlist(job$reviewers))
+  res <- with_log_events(pam_run_stage("05_packs", function(cfg) {
+    pamline::pam_reviewer_pack(cfg, reviewers = if (length(who)) who else NULL)
+  }, cfg))
+  if (res$status != "ok") return(list(status = "failed", message = "Making the review packs failed; see the log."))
+  packs <- res$result
+  if (is.null(packs) || !nrow(packs)) return(list(status = "failed", message = "Every clip is already reviewed, so there is nothing to pack."))
+  pd_emit("validation_packs", dir = dirname(packs$file[1]), packs = packs)
+  list(status = "ok")
+}
+
+# Verdict files that came back from other computers.
+job_validation_import <- function(cfg) {
+  files <- as.character(unlist(job$files))
+  if (!length(files)) return(list(status = "failed", message = "No file was chosen."))
+  got <- tryCatch(with_log_events(pamline::pam_reviewer_import(cfg, files)), error = function(e) e)
+  if (inherits(got, "error")) return(list(status = "failed", message = conditionMessage(got)))
+  pd_emit("validation_imported", reviewers = got)
+  emit_validation_state(cfg)
+  list(status = "ok")
+}
+
 job_validation_draw <- function(cfg) {
-  strategy <- job$strategy %||% "stratified"
   pd_emit("stage", stage = "draw", label = "Choosing events")
-  args <- list(strategy = strategy)
-  if (!is.null(job$n)) args$n <- as.integer(job$n)
-  if (length(job$species)) args$species <- job$species
+  args <- validation_round_args()
   drawn <- with_log_events(pam_run_stage("05_validation", function(cfg) do.call(pam_validation_draw, c(list(cfg), args)), cfg))
   if (drawn$status != "ok") return(list(status = "failed", message = "Choosing events failed; see the log."))
   n_new <- if (is.null(drawn$result)) 0L else nrow(drawn$result)
@@ -1343,14 +1532,19 @@ job_validation_metrics <- function(cfg) {
   if (res$status != "ok") return(list(status = "failed", message = "Could not compute precision; see the log."))
   m <- res$result
   cells <- m$cells
-  by_species <- cells[, .(n_pool = sum(n_pool), n_reviewed = sum(n_reviewed), n_correct = sum(n_correct),
-                          n_incorrect = sum(n_incorrect), n_unsure = sum(n_unsure)), by = scientific_name]
-  by_species <- by_species[n_reviewed > 0]
-  ci <- pamline:::pam_wilson_ci(by_species$n_correct, by_species$n_correct + by_species$n_incorrect)
-  by_species[, `:=`(precision = ifelse(n_correct + n_incorrect > 0, n_correct / (n_correct + n_incorrect), NA_real_),
-                    ci_low = ci$low, ci_high = ci$high)]
+  # clips the reviewers disagree on have no verdict yet, so they are not counted as checked
+  counts <- cells[, .(n_reviewed = sum(n_correct) + sum(n_incorrect) + sum(n_unsure), n_correct = sum(n_correct),
+                      n_incorrect = sum(n_incorrect), n_unsure = sum(n_unsure)), by = scientific_name]
+  # pamline's weighted estimate (each clip counts by its chance of being drawn), with what is still missing
+  sp <- m$support$species
+  data.table::setnames(sp, "precision_est", "precision")
+  sp <- merge(sp, counts, by = "scientific_name", all.x = TRUE)
+  by_species <- sp[n_reviewed > 0]
   data.table::setorder(by_species, -n_reviewed)
-  pd_emit("metrics", species = by_species, cells = cells,
+  support <- sp[status != "enough"]
+  data.table::setorder(support, -n_extra, -n_waiting, scientific_name)
+  pd_emit("metrics", species = by_species, cells = cells, support = support, n_enough = sum(sp$status == "enough"),
+          agreement = if (is.null(m$agreement)) NULL else m$agreement[c("overall", "pairs")],
           thresholds = m$thresholds[scientific_name == "ALL"],
           confusion = utils::head(m$confusion, 20), out_dir = validation_dir(cfg))
   list(status = "ok")
@@ -1478,6 +1672,9 @@ calibration_settings <- function(cfg, over = list()) {
        min_per_class = as.integer(pick("min_per_class", 5)),
        own_max_p = as.numeric(pick("own_max_p", 0.05)),
        score_scale = as.character(pick("score_scale", "logit")),
+       # "per_species": a model per species; "hierarchical": one model shared by all species (needs lme4)
+       engine = if (identical(as.character(pick("engine", "per_species")), "hierarchical")) "hierarchical" else "per_species",
+       min_judged_shared = as.integer(pick("min_judged_shared", 5)),
        pooled_fallback = isTRUE(over$pooled_fallback %||% FALSE),
        # "logistic": a target precision per species; "plateau": no target (see job_calibrate)
        method = pd_cal_method(over$method),
@@ -1525,8 +1722,14 @@ emit_calibration <- function(cfg, over = list()) {
     data.table::setorder(thresholds, method, scientific_name)
   }
   plots <- if (dir.exists(p$plots)) list.files(p$plots, pattern = "[.]png$") else character()
+  # the comparison of the shared models and how well the chosen one did (written by a shared calibration only)
+  extra <- function(f) {
+    path <- file.path(p$dir, f)
+    if (!have || identical(used$method, "plateau") || !file.exists(path)) list() else data.table::fread(path)
+  }
   target <- cfg$processing$species_thresholds_file
-  pd_emit("calibration",
+  pd_emit("calibration", selection = extra("calibration_selection.csv"), quality = extra("calibration_quality_species.csv"),
+          quality_site = extra("calibration_quality_site.csv"), quality_month = extra("calibration_quality_month.csv"),
           available = have, dir = p$dir, plots_dir = if (length(plots)) p$plots else NULL, plots = I(plots),
           updated = if (have) format(file.mtime(p$thresholds), "%Y-%m-%d %H:%M") else NULL,
           settings = s, used = used, review = review, thresholds = thresholds,
@@ -1566,12 +1769,20 @@ job_calibrate <- function(cfg) {
   }
   if (identical(s$method, "plateau")) return(job_calibrate_plateau(cfg, s, p))
   pd_emit("stage", stage = "calibrate", label = "Calibrating thresholds")
-  res <- with_log_events(pam_run_stage(
+  cfg$calibration$min_judged_shared <- s$min_judged_shared
+  why <- ""   # pamline's reason when it could not use a shared model
+  res <- with_log_events(withCallingHandlers(pam_run_stage(
     "05c_calibration", pam_calibrate, cfg,
     target = s$target_precision, score_scale = s$score_scale, min_judged = s$min_judged,
     min_per_class = s$min_per_class, own_max_p = s$own_max_p, pooled_fallback = s$pooled_fallback,
-    write = TRUE, plots = TRUE))
+    engine = s$engine, write = TRUE, plots = TRUE), message = function(m) {
+      hit <- regmatches(conditionMessage(m), regexec("shared calibration not used: (.*)[.] Per-species models", conditionMessage(m)))[[1]]
+      if (length(hit) == 2) why <<- hit[2]
+    }))
   if (res$status != "ok") return(list(status = "failed", message = "The calibration failed; see the log."))
+  # pamline falls back to per-species models when a shared one is not possible: say what was really used
+  s$engine_used <- res$result$engine
+  if (nzchar(why)) s$why <- why
   writeLines(jsonlite::toJSON(s, auto_unbox = TRUE, pretty = TRUE), p$used)
   # plots of an earlier run for species that no longer have a model would mislead
   fitted <- gsub("[^A-Za-z0-9]+", "_", unique(res$result$curve$scientific_name))
@@ -1619,9 +1830,10 @@ job_calibration_probabilities <- function(cfg) {
   clean_path <- file.path(processed_dir(cfg), "detections_clean.csv")
   if (!file.exists(clean_path)) return(list(status = "failed", message = "Run the Process step first: the probabilities are added to its cleaned detections."))
   pd_emit("stage", stage = "calibrate", label = "Adding calibrated probabilities")
+  cfg$calibration$min_judged_shared <- s$min_judged_shared
   cal <- tryCatch(with_log_events(pamline::pam_calibrate(
     cfg, target = s$target_precision, score_scale = s$score_scale, min_judged = s$min_judged, min_per_class = s$min_per_class,
-    own_max_p = s$own_max_p, pooled_fallback = s$pooled_fallback, write = FALSE, plots = FALSE)), error = function(e) e)
+    own_max_p = s$own_max_p, pooled_fallback = s$pooled_fallback, engine = s$engine, write = FALSE, plots = FALSE)), error = function(e) e)
   if (inherits(cal, "error")) return(list(status = "failed", message = conditionMessage(cal)))
   det <- data.table::fread(clean_path)
   lacking <- pd_missing_probability_columns(names(det))
@@ -2894,6 +3106,10 @@ result <- tryCatch(
          validation_state = job_validation_state(cfg),
          validation_draw = job_validation_draw(cfg),
          validation_metrics = job_validation_metrics(cfg),
+         validation_preview = job_validation_preview(cfg),
+         validation_share = job_validation_share(cfg),
+         validation_packs = job_validation_packs(cfg),
+         validation_import = job_validation_import(cfg),
          recall_state = job_recall_state(cfg),
          recall_draw = job_recall_draw(cfg),
          recall_report = job_recall_report(cfg),
@@ -2910,6 +3126,7 @@ result <- tryCatch(
          location_apply = job_location_apply(cfg),
          occupancy_build = job_occupancy_build(cfg),
          occupancy_results = job_occupancy_results(cfg),
+         occupancy_fp = job_occupancy_fp(cfg),
          model_input = job_model_input(cfg),
          soundscape = job_soundscape(cfg),
          soundscape_results = job_soundscape_results(cfg),

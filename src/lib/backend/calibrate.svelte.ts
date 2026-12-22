@@ -13,12 +13,21 @@ export interface CalSettings {
   own_max_p: number;
   score_scale: 'logit' | 'raw';
   pooled_fallback: boolean;
+  /** per_species: a model per species; hierarchical: one model shared by all species (pamline's shared calibration) */
+  engine: 'per_species' | 'hierarchical';
+  /** shared model: judged clips a species needs */
+  min_judged_shared: number;
   /** logistic: a target precision for each species; plateau: no target (pamline's pam_species_thresholds) */
   method: 'logistic' | 'plateau';
   /** plateau: how far below its own best precision a species may fall, and the share of its events that must lie in reviewed bands */
   tolerance: number;
   min_coverage: number;
 }
+
+/** One candidate of a shared calibration (calibration_selection.csv). */
+export type CalSelection = Record<string, unknown> & { model: string; chosen?: boolean };
+/** How well the shared model did on clips it had not seen, per species, site or month. */
+export type CalQuality = Record<string, unknown>;
 
 export interface CalReviewSpecies {
   scientific_name: string;
@@ -34,7 +43,7 @@ export interface CalThreshold {
   threshold: number;
   ci_low: number | null;
   ci_high: number | null;
-  method: 'logistic' | 'pooled' | 'plateau' | 'manual' | 'default' | string;
+  method: 'logistic' | 'shared' | 'pooled' | 'plateau' | 'manual' | 'default' | string;
   coverage?: number | null;
   p_at_threshold: number | null;
   precision_est: number | null;
@@ -54,7 +63,11 @@ export interface CalInfo {
   plots: string[];
   updated: string | null;
   settings: CalSettings;
-  used: CalSettings | null;
+  used: (CalSettings & { engine_used?: 'per_species' | 'hierarchical'; why?: string }) | null;
+  selection?: CalSelection[];
+  quality?: CalQuality[];
+  quality_site?: CalQuality[];
+  quality_month?: CalQuality[];
   review: { n_judged: number; n_unsure: number; n_species: number; n_ready: number; species: CalReviewSpecies[] };
   thresholds: CalThreshold[];
   species_file: string;

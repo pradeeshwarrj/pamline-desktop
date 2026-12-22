@@ -39,7 +39,7 @@ struct RunningJob {
 fn is_long(job: &str) -> bool {
     matches!(
         job,
-        "detect" | "filter" | "standardize" | "soundscape" | "std_plan" | "scan" | "process" | "validation_draw" | "recall_draw" | "report" | "model_download" | "location_download" | "label_clips_run" | "train_setup" | "train_run" | "benchmark"
+        "detect" | "filter" | "standardize" | "soundscape" | "std_plan" | "scan" | "process" | "validation_draw" | "validation_packs" | "recall_draw" | "report" | "model_download" | "location_download" | "label_clips_run" | "train_setup" | "train_run" | "benchmark"
     )
 }
 

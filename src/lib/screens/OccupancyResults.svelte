@@ -15,6 +15,10 @@
 
   let { info, selected = $bindable() }: { info: OccupancyInfo; selected: string } = $props();
 
+  // what counted for the species: a confidence, or a calibrated chance of being correct ("p_correct >= 0.5")
+  const rule = (r: SpeciesSummary) => (r.detection_rule ?? (r.threshold_used === null ? '' : `confidence >= ${r.threshold_used}`))
+    .replace('p_correct', t('occupancy.ruleChance')).replace('confidence', t('occupancy.ruleConfidence')).replace('>=', '≥');
+
   const summary = $derived(info.summary ?? []);
   // each column sorts by its number: the sites column by how many sites had a detection, the bar by the occupancy
   const summaryCols = $derived<Column<SpeciesSummary>[]>([
@@ -25,7 +29,7 @@
     },
     { key: 'sites', label: t('occupancy.colSites'), type: 'number', nowrap: true, value: (r) => r.n_sites_detected },
     { key: 'naive', label: t('occupancy.colNaive'), type: 'number', width: '40%', value: (r) => r.naive_occupancy },
-    { key: 'threshold', label: t('occupancy.colThreshold'), type: 'number', nowrap: true, value: (r) => r.threshold_used }
+    { key: 'threshold', label: t('occupancy.colThreshold'), type: 'text', nowrap: true, value: (r) => rule(r) }
   ]);
   const histories = $derived(info.histories ?? []);
   const current = $derived(histories.find((h) => h.species === selected) ?? histories[0]);

@@ -33,6 +33,8 @@ r-yaml = "*"
 # --- pamline's optional features used by the app ---
 r-reticulate = ">=1.41"
 r-openxlsx = "*"
+r-lme4 = "*"
+r-zip = "*"
 r-rmarkdown = "*"
 r-knitr = "*"
 # --- app plumbing ---

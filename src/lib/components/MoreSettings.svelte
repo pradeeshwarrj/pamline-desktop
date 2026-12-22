@@ -49,6 +49,10 @@
 
   const getSource = () => (str('validation', 'source') || 'auto') as 'auto' | 'pool' | 'species_list';
   const setSource = (v: 'auto' | 'pool' | 'species_list') => set('validation', 'source', v);
+  const getUnit = () => (str('validation', 'occasion_unit') || 'day') as 'day' | 'recording' | 'segment';
+  const setUnit = (v: 'day' | 'recording' | 'segment') => set('validation', 'occasion_unit', v);
+  const getConsensus = () => (str('validation', 'consensus') || 'all_agree') as 'all_agree' | 'majority';
+  const setConsensus = (v: 'all_agree' | 'majority') => set('validation', 'consensus', v);
   const getDevice = () => (str('birdnet', 'device') || 'CPU') as 'CPU' | 'GPU';
   const setDevice = (v: 'CPU' | 'GPU') => set('birdnet', 'device', v);
   // the interpreter for the TFLite models: LiteRT, the only one in the bundled engine (shown, not offered)
@@ -228,6 +232,26 @@
               oninput={(e) => setNum('validation', 'rare_n', e.currentTarget.value, true)} />
           </div>
           <div>
+            <label class="sub" for="m-mjc">{t('settings.minJudgedCell')}</label>
+            <input id="m-mjc" class="input" type="number" min="1" step="1" value={num('validation', 'min_judged_per_cell')}
+              oninput={(e) => setNum('validation', 'min_judged_per_cell', e.currentTarget.value, true)} />
+          </div>
+          <div>
+            <label class="sub" for="m-ciw">{t('settings.maxCiWidth')}</label>
+            <input id="m-ciw" class="input" type="number" min="0.05" max="1" step="0.05" value={num('validation', 'max_ci_width')}
+              oninput={(e) => setNum('validation', 'max_ci_width', e.currentTarget.value)} />
+          </div>
+          <div>
+            <label class="sub" for="m-occ">{t('settings.daysPerStratum')}</label>
+            <input id="m-occ" class="input" type="number" min="1" step="1" value={num('validation', 'n_occasions_per_stratum')}
+              oninput={(e) => setNum('validation', 'n_occasions_per_stratum', e.currentTarget.value, true)} />
+          </div>
+          <div>
+            <label class="sub" for="m-oct">{t('settings.dayThreshold')}</label>
+            <input id="m-oct" class="input" type="number" min="0" max="1" step="0.05" value={num('validation', 'occasion_threshold')}
+              oninput={(e) => setNum('validation', 'occasion_threshold', e.currentTarget.value)} />
+          </div>
+          <div>
             <label class="sub" for="m-vhz">{t('settings.specMaxHz')}</label>
             <input id="m-vhz" class="input" type="number" min="1000" step="500" value={num('validation', 'spec_max_hz')}
               oninput={(e) => setNum('validation', 'spec_max_hz', e.currentTarget.value)} />
@@ -238,6 +262,13 @@
               oninput={(e) => setNum('validation', 'seed', e.currentTarget.value, true)} />
           </div>
         </div>
+        <span class="sub">{t('settings.dayUnit')}</span>
+        <Pills label={t('settings.dayUnit')} bind:value={getUnit, setUnit} options={[
+          { value: 'day', label: t('settings.unitDay') }, { value: 'recording', label: t('settings.unitRecording') }, { value: 'segment', label: t('settings.unitSegment') }]} />
+        <span class="sub">{t('settings.consensus')}</span>
+        <Pills label={t('settings.consensus')} bind:value={getConsensus, setConsensus} options={[
+          { value: 'all_agree', label: t('settings.allAgree') }, { value: 'majority', label: t('settings.majority') }]} />
+        <span class="muted">{t('settings.consensusHint')}</span>
         <label class="sub" for="m-vpx">{t('settings.specPx')}</label>
         <input id="m-vpx" class="input" value={csv('validation', 'spec_px')} placeholder="900, 360"
           onchange={(e) => setCsv('validation', 'spec_px', e.currentTarget.value)} />

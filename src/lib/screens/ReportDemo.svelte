@@ -12,9 +12,9 @@
   // Bar colours for the "raw to events" chart, one per cleaning step.
   const funnelColours = ['var(--lavender-ink)', 'var(--peach-ink)', 'var(--sage-ink)'];
 
-  const sectionIds = ['effort', 'detections', 'richness', 'activity', 'validation', 'occupancy'] as const;
+  const sectionIds = ['findings', 'effort', 'species', 'sites', 'activity', 'reliability', 'occupancy', 'methods'] as const;
   let included = $state<Record<string, boolean>>({
-    effort: true, detections: true, richness: true, activity: true, validation: true, occupancy: false
+    findings: true, effort: true, species: true, sites: true, activity: true, reliability: true, occupancy: false, methods: true
   });
 
   let format = $state<'html' | 'xlsx'>('html');

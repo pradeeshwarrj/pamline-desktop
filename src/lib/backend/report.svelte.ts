@@ -20,12 +20,22 @@ export interface ReportPreview {
   reports_dir: string;
   pandoc: boolean;
   numbers: { effort_hours: number | null; sites: number | null; events: number; species: number };
-  sections: Record<'effort' | 'detections' | 'richness' | 'activity' | 'validation' | 'occupancy', boolean>;
+  /** every section of pamline's report, in order: '' when it has data, otherwise what is missing */
+  sections: Record<string, string>;
+  /** the sections, species, rows and clips set in config.yml */
+  chosen: string[];
+  species: string[];
+  top_n: number;
+  clips: boolean;
+  /** species the report can be limited to, most detected first */
+  species_list: { scientific_name: string; common_name: string; events: number }[];
   top_species: { species: string; events: number; sites: number }[];
   /** the table of calibrated probabilities (Calibrate step), when it has been written */
   calibrated?: { exists: boolean; file: string; updated: string | null; size_kb: number | null };
   files: ReportFile[];
 }
+
+export interface ReportOptions { sections: string[]; species: string[]; top_n: number; clips: boolean }
 
 export const report = $state({
   status: 'idle' as 'idle' | 'loading' | 'ready' | 'writing' | 'failed',
@@ -59,14 +69,14 @@ export async function loadReportPreview(project: string) {
   }
 }
 
-export async function writeReport(project: string, formats: string[], probabilities = false) {
+export async function writeReport(project: string, formats: string[], probabilities: boolean, options: ReportOptions) {
   report.status = 'writing';
   report.message = '';
   report.made = [];
   report.missing = [];
   report.probabilities = null;
   try {
-    const events = await runJob({ job: 'report', project, formats, probabilities });
+    const events = await runJob({ job: 'report', project, formats, probabilities, report: options });
     const done = events.find((e) => e.type === 'report_done');
     const finished = events.find((e) => e.type === 'finished');
     report.log = events.filter((e) => e.type === 'log' || e.type === 'text').map((e) => String(e.text ?? ''));

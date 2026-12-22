@@ -35,7 +35,7 @@ record("R uses only runtime library", length(outside) == 0,
 # --- R packages ---
 pkgs <- c("pamline", "av", "cli", "data.table", "fs", "ggplot2", "glue", "processx", "ps",
           "rlang", "seewave", "shiny", "soundecology", "tuneR", "withr", "yaml",
-          "reticulate", "openxlsx", "rmarkdown", "knitr", "jsonlite")
+          "reticulate", "openxlsx", "lme4", "zip", "rmarkdown", "knitr", "jsonlite")
 for (p in pkgs) {
   ok <- suppressWarnings(requireNamespace(p, quietly = TRUE))
   record(paste("R package", p), ok, if (ok) as.character(utils::packageVersion(p)) else "not installed")

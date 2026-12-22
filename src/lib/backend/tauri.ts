@@ -24,8 +24,9 @@ export interface JobSpec {
   job:
     | 'inspect' | 'detect' | 'process' | 'process_results'
     | 'validation_state' | 'validation_draw' | 'validation_metrics'
+    | 'validation_preview' | 'validation_share' | 'validation_packs' | 'validation_import'
     | 'recall_state' | 'recall_draw' | 'recall_report'
-    | 'occupancy_build' | 'occupancy_results' | 'model_input'
+    | 'occupancy_build' | 'occupancy_results' | 'occupancy_fp' | 'model_input'
     | 'soundscape' | 'soundscape_results' | 'soundscape_vis'
     | 'report_preview' | 'report' | 'config_save'
     | 'scan' | 'scan_results' | 'check_deployments' | 'calibration_results' | 'calibrate' | 'calibration_apply' | 'activity_state' | 'activity_run' | 'export_state' | 'export_run' | 'location_state' | 'location_download' | 'location_find' | 'location_apply' | 'filter_info' | 'filter'
@@ -38,9 +39,24 @@ export interface JobSpec {
   project: string;
   birdnet?: Record<string, unknown>;
   sample_n?: number | null;
-  strategy?: 'stratified' | 'random' | 'rare';
+  strategy?: 'stratified' | 'occasion' | 'random' | 'rare' | 'gaps';
   n?: number;
+  /** a round: events per species and confidence level, and days per site and month */
+  n_per_cell?: number;
+  n_occasions?: number;
   species?: string[];
+  /** a shared review: who is reviewing, or only the clips the reviewers disagree on */
+  review_as?: string;
+  settle?: boolean;
+  /** validation_share: the reviewers and the share (0 to 1) of the clips everyone reviews; validation_packs: for whom */
+  reviewers?: string[];
+  overlap?: number;
+  /** validation_import: the verdict files that came back */
+  files?: string[];
+  /** occupancy_build / occupancy_fp: the species ("all", "none" or names) and what counts as a detection (saved in config.yml) */
+  occupancy?: { species: string | string[]; detection: string; p_min: number };
+  /** report: the sections, the species (none = all), rows shown and whether to add clips */
+  report?: { sections: string[]; species: string[]; top_n: number; clips: boolean };
   with_pool?: boolean;
   response?: 'detection' | 'counts';
   standardize?: boolean;

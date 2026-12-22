@@ -3,6 +3,30 @@
 All notable changes to pamline Desktop. Versions follow the numbers in
 `package.json`.
 
+## 1.4.0
+
+The bundled engine becomes **pamline 1.4.0** (tag `v1.4.0`) with two more R packages (`lme4`, `zip`), so it has to be rebuilt (`pixi install` and `pixi run setup-r` in `runtime`).
+
+### Added
+- **How many events before you draw** (Validate): choosing how to draw now shows how many events will come, in total and per species, before "Choose events and make clips" is pressed.
+- **By day** (Validate): a new way to draw that picks days of a site and checks their events from a confidence you set, which suits detection histories and occupancy models.
+- **What still needs review** (Validate): lists the species and confidence levels with too few answers, or with a precision that is still too uncertain, and can draw only those.
+- **Several reviewers** (Validate), switched on only if you want it. Name the reviewers and the share of clips that everyone checks (10% to start with); the app divides the clips. Each person's answers are kept in a file of their own. The screen shows how often the reviewers agree, and lists the clips they disagree on so that one person can settle them. A clip without agreement is left out of precision until it is settled.
+- **Reviewers on other computers**: one zip file per reviewer with their clips and a page (`review.html`) that opens in any browser, without internet and without installing anything. The reviewer sends back one small file, which "Bring verdicts back" adds to the project.
+- **One calibration model shared by all species** (Calibrate), next to one model per species, which stays the default. Species with few reviews borrow from the others, and differences between sites are taken into account. The screen shows which of the four models was kept and how well each predicted clips it had not seen.
+- **Choose the species for the detection histories** (Occupancy): all, none or your own choice.
+- **Input for false-positive occupancy models** (Occupancy): the reviewed detections written in the form these models need.
+- **New report**: key findings first, then survey effort, species, sites, activity, how reliable the detections are, occupancy, the soundscape results when the project has them, and methods. You choose the sections, the species and whether example clips are included, and can keep the choices for the project.
+- **More settings**: answers wanted per species and level, how wide the precision range may be, what a day-based draw picks, and when several reviewers count as agreeing.
+
+### Changed
+- **Fairer precision**: the draw takes about as many clips from rare confidence levels as from common ones, so a plain average of the answers was not the precision of the whole project. The app now weights each answer by how many events it stands for. Precision of projects reviewed before can therefore change a little.
+- Buttons that cannot be pressed now look faded.
+
+### Fixed
+- **Detection histories ignored the calibrated thresholds**: the Occupancy step used 0.50 for every species, also when Calibrate had made a threshold for it. It now uses each species' own threshold. **Build detection histories again** if you used calibrated thresholds with an earlier version.
+- **One picture per species** (Activity) saved the same species in every picture. Each picture now shows its own species.
+
 ## 1.3.0
 
 The bundled engine becomes **pamline 1.3.1** (tag `v1.3.1`) on **birdnet 1.7**, so it has to be rebuilt (`pixi install` and `pixi run setup-r` in `runtime`). TensorFlow is no longer in the engine: BirdNET 2.4 and custom classifiers run on LiteRT, the official BirdNET 3.0 on ONNX Runtime. Intel Macs are no longer supported.

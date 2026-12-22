@@ -137,14 +137,13 @@ jobs:
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v__VERSION__' }}
           releaseName: "pamline __VERSION__"
           releaseBody: |
-            pamline Desktop 1.3.0, for pamline 1.3.0: detection runs on BirdNET
-            1.7 with the LiteRT interpreter (no TensorFlow in the analysis
-            engine), and the official BirdNET 3.0 model can be chosen next to
-            BirdNET v2.4 and your own classifier. BirdNET 3.0 is a different
-            model: its species lists and scores differ from v2.4, so thresholds
-            and calibration have to be redone when you switch. Intel Macs are no
-            longer supported. The analysis engine is rebuilt, so the first start
-            sets it up again.
+            pamline Desktop 1.4.0, for pamline 1.4.0: fairer precision, a list of
+            what still needs review, several reviewers (also on other computers),
+            one calibration model shared by all species, a choice of species for
+            the detection histories, and a new report. Detection histories now
+            use the calibrated thresholds of each species, so build them again if
+            you made them with an earlier version. The analysis engine is
+            rebuilt, so the first start sets it up again.
             Install, then start pamline. The first start sets up the analysis
             engine once (1-5 minutes, no internet needed).
             Please cite pamline (and BirdNET) when you use it: see "Citing"

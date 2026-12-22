@@ -5,6 +5,10 @@
 //! keypress is saved at once without starting R. The clips and
 //! spectrograms pamline made are shown by letting the window read the
 //! project's validation folder, and nothing else.
+//!
+//! In a review shared by several people, each reviewer has a file of
+//! their own (`validation_results_<name>.csv`), and the clips they disagreed
+//! on are settled in `validation_results_adjudicated.csv`.
 
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
@@ -27,7 +31,7 @@ pub struct Answer {
 #[tauri::command]
 pub fn save_validation_answer(app: AppHandle, results_path: String, answer: Answer) -> Result<(), String> {
     let path = PathBuf::from(&results_path);
-    if path.file_name().and_then(|n| n.to_str()) != Some(RESULTS_FILE) {
+    if !path.file_name().and_then(|n| n.to_str()).is_some_and(is_results_file_name) {
         return Err(format!("refusing to write {results_path}: not a {RESULTS_FILE}"));
     }
     app.state::<crate::scope::Scope>().check(&path)?;
@@ -35,6 +39,17 @@ pub fn save_validation_answer(app: AppHandle, results_path: String, answer: Answ
         return Err(format!("unknown verdict: {}", answer.verdict));
     }
     upsert_answer(&path, &answer)
+}
+
+/// `validation_results.csv`, or a reviewer's own file: `validation_results_<name>.csv`, where pamline
+/// writes the name with letters, digits, `-` and `_` only.
+fn is_results_file_name(name: &str) -> bool {
+    if name == RESULTS_FILE {
+        return true;
+    }
+    name.strip_prefix("validation_results_")
+        .and_then(|rest| rest.strip_suffix(".csv"))
+        .is_some_and(|who| !who.is_empty() && who.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
 }
 
 /// The folders the window may show files from: a validation folder (clips, spectrograms) and plots
@@ -118,6 +133,16 @@ mod tests {
         }
         for no in ["", "Documents", "plots_old", "myplots", "validations", "secrets"] {
             assert!(!is_media_folder_name(no), "{no} should be refused");
+        }
+    }
+
+    #[test]
+    fn answers_go_to_result_files_only() {
+        for ok in ["validation_results.csv", "validation_results_Asha.csv", "validation_results_adjudicated.csv", "validation_results_R_Kumar_004211.csv"] {
+            assert!(is_results_file_name(ok), "{ok} should be allowed");
+        }
+        for no in ["", "validation_samples.csv", "validation_results_.csv", "validation_results_a b.csv", "validation_results_../x.csv", "validation_results.csv.exe", "config.yml"] {
+            assert!(!is_results_file_name(no), "{no} should be refused");
         }
     }
 

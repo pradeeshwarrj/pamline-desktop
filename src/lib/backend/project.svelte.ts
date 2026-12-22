@@ -112,9 +112,13 @@ function resetProjectState() {
   validation.status = 'idle';
   validation.info = null;
   validation.metrics = null;
+  validation.teamNote = '';
+  validation.teamProblem = '';
   occupancy.status = 'idle';
   occupancy.info = null;
   occupancy.model = null;
+  occupancy.fp = null;
+  occupancy.fpMessage = '';
   report.preview = null;
   soundscape.status = 'idle';
   soundscape.info = null;
