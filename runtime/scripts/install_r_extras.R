@@ -49,7 +49,7 @@ if (length(still)) stop("Could not install: ", paste(still, collapse = ", "))
 # To use a newer pamline, change both lines: the release tag (for example "@v1.5.0")
 # and its commit (`git rev-parse v1.5.0^{commit}` in the pamline folder).
 PAMLINE_VERSION <- "pradeeshwarrj/pamline@v1.4.0"  # 1.4.0
-PAMLINE_COMMIT  <- "ee02964c25ed718122816a129a29de5cfe3e8467"  # what v1.4.0 points to
+PAMLINE_COMMIT  <- "64d44cfd79cd3b2e8c21ad55b536ef8b9578c5fe"  # what v1.4.0 points to
 ref <- Sys.getenv("PAMLINE_REF", PAMLINE_VERSION)
 # a different PAMLINE_REF (testing another version) is checked only if PAMLINE_COMMIT is given too
 commit <- Sys.getenv("PAMLINE_COMMIT", if (identical(ref, PAMLINE_VERSION)) PAMLINE_COMMIT else "")
